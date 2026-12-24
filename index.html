@@ -55,6 +55,18 @@
     var BR_X0 = 1230, BR_Y0 = 730, BR_W = 156, BR_H = 104;  /* bridge sprite box */
     var GEARS = [];
 
+    /* ---- v4: crown & side gears (all spin behind the carved arch) ---- */
+    var CR_X0 = 1100, CR_Y0 = 0, CR_W = 500, CR_H = 240;
+    var CR_SH_DX = 3.2, CR_SH_DY = 1.4;
+    var CR_LIGHT_CX = 1350.0, CR_LIGHT_CY = 120.0, CR_LIGHT_R = 300.0;
+    var CROWN = [
+        /* name, centre, sprite box, speed deg/s (integer tooth pitches / 8 s), phase, fg rect */
+        { name: "left", cx: 1163.4, cy: 87.7, box: 102, w: -9.375 * Math.PI / 180, d: 0.0, fg: [1112, 37, 102, 102] },
+        { name: "big", cx: 1300.3, cy: 75.2, box: 188, w: 6.25 * Math.PI / 180, d: 0.0, fg: [1206, 0, 188, 169] },
+        { name: "r1", cx: 1415.0, cy: 86.0, box: 80, w: -9.375 * Math.PI / 180, d: 0.0, fg: [1375, 46, 80, 80] },
+        { name: "r2", cx: 1534.5, cy: 191.5, box: 74, w: 8.1818 * Math.PI / 180, d: 0.0, fg: [1498, 154, 74, 74] }
+    ];
+
     var canvas = document.getElementById("stage");
     var ctx = canvas.getContext("2d");
 
@@ -350,7 +362,11 @@
         gear_pinion: "gear_pinion.png", gear_right: "gear_right.png",
         gear_left_sh: "gear_left_sh.png", gear_top_sh: "gear_top_sh.png",
         gear_pinion_sh: "gear_pinion_sh.png", gear_right_sh: "gear_right_sh.png",
-        bridge: "bridge_front.png", cavityMask: "cavity_mask.png"
+        bridge: "bridge_front.png", cavityMask: "cavity_mask.png",
+        crown_left: "crown_left.png", crown_left_sh: "crown_left_sh.png", crown_left_fg: "crown_left_fg.png",
+        crown_big: "crown_big.png", crown_big_sh: "crown_big_sh.png", crown_big_fg: "crown_big_fg.png",
+        crown_r1: "crown_r1.png", crown_r1_sh: "crown_r1_sh.png", crown_r1_fg: "crown_r1_fg.png",
+        crown_r2: "crown_r2.png", crown_r2_sh: "crown_r2_sh.png", crown_r2_fg: "crown_r2_fg.png"
     };
     var sprites = {};
     var spritesLoaded = 0, spritesTotal = 0, spritesReady = false;
@@ -596,6 +612,82 @@
     }
 
     /* ============================================================
+       v4: CROWN & SIDE GEARS (big top-centre gear, upper-left gear,
+       two right-shoulder gears) turning behind the carved arch,
+       fleuron ornament and scroll neck (foreground overlays).
+       Every gear advances an integer number of tooth pitches per 8 s.
+       ============================================================ */
+    var crownLayer = document.createElement("canvas");
+    crownLayer.width = CR_W;
+    crownLayer.height = CR_H;
+    var cctx = crownLayer.getContext("2d");
+
+    function drawCrownGears(tSec, fl) {
+        if (!spritesReady) return;
+
+        cctx.setTransform(1, 0, 0, 1, 0, 0);
+        cctx.globalAlpha = 1;
+        cctx.globalCompositeOperation = "source-over";
+        cctx.clearRect(0, 0, CR_W, CR_H);
+
+        var i, g, ang, box;
+
+        /* 1 — soft cast shadows */
+        for (i = 0; i < CROWN.length; i++) {
+            g = CROWN[i];
+            box = g.box;
+            ang = g.d + g.w * tSec;
+            cctx.save();
+            cctx.translate(g.cx + CR_SH_DX - CR_X0, g.cy + CR_SH_DY - CR_Y0);
+            cctx.rotate(ang);
+            cctx.drawImage(sprites["crown_" + g.name + "_sh"], -box / 2, -box / 2, box, box);
+            cctx.restore();
+        }
+
+        /* 2 — the brass gears */
+        for (i = 0; i < CROWN.length; i++) {
+            g = CROWN[i];
+            box = g.box;
+            ang = g.d + g.w * tSec;
+            cctx.save();
+            cctx.translate(g.cx - CR_X0, g.cy - CR_Y0);
+            cctx.rotate(ang);
+            cctx.drawImage(sprites["crown_" + g.name], -box / 2, -box / 2, box, box);
+            cctx.restore();
+        }
+
+        /* 3 — world-frame candlelight on the brass + live flicker */
+        var fs = 0.95 + 0.24 * fl;
+        var lg = cctx.createLinearGradient(
+            CR_LIGHT_CX - CR_LIGHT_R * HAND_LIGHT_DIR_X - CR_X0,
+            CR_LIGHT_CY - CR_LIGHT_R * HAND_LIGHT_DIR_Y - CR_Y0,
+            CR_LIGHT_CX + CR_LIGHT_R * HAND_LIGHT_DIR_X - CR_X0,
+            CR_LIGHT_CY + CR_LIGHT_R * HAND_LIGHT_DIR_Y - CR_Y0
+        );
+        for (var k = 0; k < 4; k++) {
+            var la = HAND_LIGHT_A[k] * fs;
+            if (la < 0) la = 0;
+            if (la > 0.9) la = 0.9;
+            lg.addColorStop(
+                (HAND_LIGHT_U[k] + 1) / 2,
+                "rgba(" + HAND_LIGHT_RGB[k][0] + "," + HAND_LIGHT_RGB[k][1] + "," +
+                HAND_LIGHT_RGB[k][2] + "," + la.toFixed(3) + ")"
+            );
+        }
+        cctx.globalCompositeOperation = "source-atop";
+        cctx.fillStyle = lg;
+        cctx.fillRect(0, 0, CR_W, CR_H);
+        cctx.globalCompositeOperation = "source-over";
+
+        /* 4 — composite the crown layer, then the original foreground on top */
+        ctx.drawImage(crownLayer, CR_X0, CR_Y0, CR_W, CR_H);
+        for (i = 0; i < CROWN.length; i++) {
+            g = CROWN[i];
+            ctx.drawImage(sprites["crown_" + g.name + "_fg"], g.fg[0], g.fg[1], g.fg[2], g.fg[3]);
+        }
+    }
+
+    /* ============================================================
        LIVING CANDLE FLAME
        ============================================================ */
     function flamePath(c, cx, baseY, fh, halfW, sway, t, k) {
@@ -806,6 +898,7 @@
 
             /* animated brass gear train behind the bridge bar */
             if (spritesReady) {
+                drawCrownGears(tSec, fl);
                 drawGears(tSec, fl);
             }
 
@@ -885,7 +978,8 @@
                 wick: [WICK_X, WICK_BASE_Y],
                 aperture: [AP_CX, AP_CY],
                 gearBox: [GX0, GY0, GW, GH],
-                gears: GEARS
+                gears: GEARS,
+                crown: CROWN
             };
         }
     };
