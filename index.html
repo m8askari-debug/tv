@@ -3,1329 +3,414 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tehran Mantel Clock</title>
+<link rel="icon" href="data:,">
+<title>ساعت رز | Rose Clock</title>
 <style>
-    html, body {
-        margin: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background: #000;
-    }
-    #stage {
-        position: fixed;
-        left: 0;
-        top: 0;
-        width: 100vw;
-        height: 100vh;
-        display: block;
-        background: #0c0705;
-        cursor: default;
-    }
-    #sndhint {
-        position: fixed;
-        right: 12px;
-        bottom: 12px;
-        width: 30px;
-        height: 30px;
-        line-height: 30px;
-        text-align: center;
-        border-radius: 50%;
-        background: rgba(10, 6, 3, 0.30);
-        color: rgba(255, 224, 176, 0.75);
-        font-size: 16px;
-        font-family: Georgia, serif;
-        display: none;
-        pointer-events: none;
-        z-index: 5;
-    }
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
+#stage{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;background:#000;}
+#bgimg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;}
+#world{position:absolute;left:0;top:0;width:1920px;height:1006px;transform-origin:0 0;-webkit-transform-origin:0 0;}
+.spr{position:absolute;display:block;border:0;pointer-events:none;-webkit-user-select:none;user-select:none;}
+.spin{will-change:transform;}
+@-webkit-keyframes spin{from{-webkit-transform:rotate(0deg);}to{-webkit-transform:rotate(360deg);}}
+@keyframes spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+@-webkit-keyframes spinrev{from{-webkit-transform:rotate(0deg);}to{-webkit-transform:rotate(-360deg);}}
+@keyframes spinrev{from{transform:rotate(0deg);}to{transform:rotate(-360deg);}}
 </style>
 </head>
 <body>
-<canvas id="stage"></canvas>
-<div id="sndhint">&#9834;</div>
-<audio id="tickAudio" preload="auto" src="tick.mp3"></audio>
-<audio id="tockAudio" preload="auto" src="tock.mp3"></audio>
-
+<div id="stage">
+<img id="bgimg" src="bg_rose.jpg" alt="">
+<div id="world"></div>
+</div>
 <script>
+window.__roseErr = [];
+window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ " + String(l) + ":" + String(c)); };
 (function () {
     "use strict";
-
-    /* ============================================================
-       DESIGN CANVAS 1920 x 1080 (locked to bg_mantel.jpg)
-       ============================================================ */
-    var DESIGN_W = 1920, DESIGN_H = 1080;
-
-    /* Measured pixel geometry on the 1920x1080 painting */
-    var DIAL_CX = 1310.0, DIAL_CY = 440.0, DIAL_R = 233.0;
-    var WICK_X = 369.0, WICK_BASE_Y = 590.0;
-    var WICK_TIP_X = 375.0, WICK_TIP_Y = 556.0;
-    var FLAME_H = 156.0, FLAME_W = 24.0;
-
-    /* ---- v6: scene fit (breathing room above the crown gears on TV overscan) ---- */
-    var SCENE_FIT = 0.94;          /* scene drawn at 94% inside the 1920x1080 design frame */
-    var SCENE_BOT_GAP = 8.0;       /* design px gap below the scene (anchored to bottom) */
-    var BG_PAD = 104;              /* crisp painted edge extension baked around the backdrops */
-
-    /* ---- v5: pre-baked soft candle glow sprite (design box) ---- */
-    var GLOW_X = 0, GLOW_Y = 120, GLOW_W = 1000, GLOW_H = 960;
-
-    /* ---- v5: antique stepped second hand ---- */
-    var SECOND_STEP_OUT = 0.085;     /* fast kick over the first ~85 ms */
-    var SECOND_STEP_SETTLE = 0.165;  /* micro overshoot damped back to rest by 165 ms */
-    var SECOND_OVERSHOOT = 0.085;    /* overshoot in ticks (x 6 deg) */
-
-    /* ---- v3: lower escapement window (oval aperture under the dial) ---- */
-    var AP_CX = 1320.0, AP_CY = 779.5;        /* aperture centre */
-    var GX0 = 1188, GY0 = 694, GW = 264, GH = 170;   /* gear layer box */
-    var GEAR_SH_DX = 3.4, GEAR_SH_DY = 4.3;   /* cast-shadow world offset */
-    var GEAR_M = 4.4, GEAR_ADD = 1.0;         /* equal module so teeth mesh */
-    var GEAR_W0 = 12.5 * Math.PI / 180;       /* base speed: 12.5 deg/s, 8s loop = 5 teeth */
-    var GEAR_LEFT_C = [1252.0, 808.0];        /* left gear pivot (on bridge boss) */
-    var GEAR_PIN_C = [1362.0, 753.5];         /* pinion pivot (on right bridge boss) */
-    var GEAR_RIGHT_ANG = 78.0 * Math.PI / 180;
-    var GEAR_LIGHT_R = 150.0;                 /* candlelight gradient radius */
-    var BR_X0 = 1230, BR_Y0 = 730, BR_W = 156, BR_H = 104;  /* bridge sprite box */
-    var GEARS = [];
-
-    /* ---- v4: crown & side gears (all spin behind the carved arch) ---- */
-    /* v6: layer starts 24 px above y=0 so the FULL crown_big disc (top at y=-18.8) is
-       drawn without the old flat cut at the top edge of the painting */
-    var CR_X0 = 1100, CR_Y0 = -24, CR_W = 500, CR_H = 264;
-    var CR_SH_DX = 3.2, CR_SH_DY = 1.4;
-    var CR_LIGHT_CX = 1350.0, CR_LIGHT_CY = 120.0, CR_LIGHT_R = 300.0;
-    var CROWN = [
-        /* name, centre, sprite box, speed deg/s (integer tooth pitches / 8 s), phase, fg rect */
-        { name: "left", cx: 1163.4, cy: 87.7, box: 102, w: -9.375 * Math.PI / 180, d: 0.0, fg: [1112, 37, 102, 102] },
-        { name: "big", cx: 1300.3, cy: 75.2, box: 188, w: 6.25 * Math.PI / 180, d: 0.0, fg: [1206, 0, 188, 169] },
-        { name: "r1", cx: 1415.0, cy: 86.0, box: 80, w: -9.375 * Math.PI / 180, d: 0.0, fg: [1375, 46, 80, 80] },
-        { name: "r2", cx: 1534.5, cy: 191.5, box: 74, w: 8.1818 * Math.PI / 180, d: 0.0, fg: [1498, 154, 74, 74] }
-    ];
-
-    var canvas = document.getElementById("stage");
-    var ctx = canvas.getContext("2d");
-
-    var W = 0, H = 0, dpr = 1, scale = 1, ox = 0, oy = 0;
-    var bgImg = new Image();          /* day painting + crisp painted edge extension */
-    var bgNightImg = new Image();     /* night painting + crisp painted edge extension */
-    var bgReady = false;
-    var bgNightReady = false;
-    var glowImg = new Image();        /* pre-baked Gaussian candle light */
-    var glowReady = false;
-    var sparkBlueImg = new Image();   /* soft blue flame base blob */
-    var emberDotImg = new Image();    /* soft warm ember / wick dot */
-
+    var W = 1920, H = 1006;
+    var world = document.getElementById("world");
+    var stage = document.getElementById("stage");
     var QS = String(window.location.search || "");
-    var CAPTURE = /[?&]capture=1/.test(QS);
-    var MODE_FORCE = /[?&]mode=night/.test(QS) ? 1 : (/[?&]mode=day/.test(QS) ? 0 : -1);
+
     var HOUR_FORCE = -1;
-    var SOUND_QUERY_OFF = /[?&]sound=off/.test(QS);
     (function () {
         var mm = /[?&]hour=([0-9]+(\.[0-9]+)?)/.exec(QS);
-        if (mm) {
-            var hv = parseFloat(mm[1]);
-            if (isFinite(hv)) {
-                hv = ((hv % 24) + 24) % 24;
-                HOUR_FORCE = hv * 60.0;
-            }
-        }
+        if (mm) { var hv = parseFloat(mm[1]); if (isFinite(hv)) HOUR_FORCE = ((hv % 24) + 24) % 24; }
     }());
-    var raf = null;
+    var DEMO_BFLY = /[?&]demo=butterfly/.test(QS);
 
-    /* ============================================================
-       DAY / NIGHT SCHEDULE (live Asia/Tehran clock)
-         06:00 - 17:30  day   (nightMix 0)
-         17:30 - 18:00  dusk crossfade  0 -> 1
-         18:00 - 05:30  night (nightMix 1)
-         05:30 - 06:00  dawn crossfade  1 -> 0
-       ============================================================ */
-    function nightMixFromMinute(t) {
-        t = ((t % 1440) + 1440) % 1440;
-        if (t >= 1050 && t < 1080) return (t - 1050) / 30;
-        if (t >= 330 && t < 360) return 1 - (t - 330) / 30;
-        if (t >= 360 && t < 1050) return 0;
-        return 1;
-    }
+    /* ---------------- sprites layout (design space 1920 x 1006) ---------------- */
+    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 244, "h": 244}, "g_ll_big": {"x": 445, "y": 518, "w": 252, "h": 249}, "g_ll_small": {"x": 601, "y": 652, "w": 215, "h": 216}, "g_ur_big": {"x": 1156, "y": 165, "w": 314, "h": 314}, "g_lr": {"x": 1299, "y": 405, "w": 263, "h": 263}, "inner_main": {"x": 845, "y": 349, "w": 256, "h": 256}, "inner_dark": {"x": 874, "y": 378, "w": 198, "h": 198}, "inner_outer": {"x": 806, "y": 309, "w": 335, "h": 335}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_petals0": {"x": 500, "y": 58, "w": 113, "h": 117}, "fg_petals1": {"x": 396, "y": 237, "w": 286, "h": 351}, "fg_petals2": {"x": 1288, "y": 496, "w": 282, "h": 287}, "fg_petals3": {"x": 1621, "y": 571, "w": 110, "h": 87}, "fg_scroll": {"x": 756, "y": 781, "w": 99, "h": 99}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}};
+    var SPRITE_FILE = {
+        hand_hour: "hand_hour.png", hand_minute: "hand_minute.png", hand_second: "hand_second.png",
+        g_ul: "g_ul.png", g_ll_big: "g_ll_big.png", g_ll_small: "g_ll_small.png", g_ur_big: "g_ur_big.png", g_lr: "g_lr.png",
+        inner_main: "inner_main.png", inner_dark: "inner_dark.png", inner_outer: "inner_outer.png", boss: "boss.png",
+        fg_petals0: "fg_petals0.png", fg_petals1: "fg_petals1.png", fg_petals2: "fg_petals2.png", fg_petals3: "fg_petals3.png",
+        fg_scroll: "fg_scroll.png", butterfly: "butterfly.png",
+        bloom_bud_tl_half: "bloom_bud_tl_half.png", bloom_bud_tl_full: "bloom_bud_tl_full.png",
+        bloom_bud_r_half: "bloom_bud_r_half.png", bloom_bud_r_full: "bloom_bud_r_full.png"
+    };
+    var PIVOT = {
+        hand_hour: [976.5, 479.2], hand_minute: [976.5, 479.2], hand_second: [976.5, 479.2], boss: [976.5, 479.2],
+        inner_main: [972.9, 476.1], inner_dark: [972.9, 476.1], inner_outer: [972.9, 476.1],
+        g_ul: [676.5, 236.5], g_ll_big: [570.5, 640.5], g_ll_small: [707.5, 759.5], g_ur_big: [1312.5, 321.5], g_lr: [1430.0, 536.0]
+    };
+    var REF_HOUR = 305.57, REF_MINUTE = 58.55, REF_SECOND = 217.91;
+    var BFLY_BODY = [173, 233];      /* butterfly body centre inside its sprite box */
+    var BFLY_REST_HEADING = 331;     /* painted heading in degrees clockwise from 12 */
 
-    function getNightMix(tehranPseudoMs) {
-        if (MODE_FORCE >= 0) return MODE_FORCE;
-        if (HOUR_FORCE >= 0) return nightMixFromMinute(HOUR_FORCE);
-        var d = new Date(tehranPseudoMs);
-        var t = d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60 + d.getUTCMilliseconds() / 60000;
-        return nightMixFromMinute(t);
-    }
+    /* rotation speed (deg/s) — meshing pairs turn opposite with tooth-count ratio (N_ur=32,N_lr=31 ; N_llbig=30,N_llsmall=30) */
+    var GEAR_SPIN = {
+        g_ll_small: -5.0 * 30 / 30,   /* ccw — meshes with g_ll_big */
+        g_ll_big:   5.0 * 30 / 30,    /* cw */
+        g_ur_big:   6.0,              /* cw  (32 teeth) */
+        g_lr:      -6.0 * 32 / 31,    /* ccw (31 teeth) */
+        g_ul:      -4.0,
+        inner_outer: 3.0,
+        inner_dark: -5.0,
+        inner_main:  2.0
+    };
+    /* draw order (bottom -> top) */
+    var ORDER = ["g_ll_small","g_ll_big","g_ur_big","g_lr","g_ul",
+                 "fg_petals0","fg_petals1","fg_petals2","fg_petals3","fg_scroll",
+                 "bloom_bud_tl_half","bloom_bud_tl_full","bloom_bud_r_half","bloom_bud_r_full",
+                 "inner_outer","inner_dark","inner_main",
+                 "hand_hour","hand_minute","hand_second","boss",
+                 "butterfly"];
 
-    /* ============================================================
-       IRAN OFFICIAL TIME (same logic as the original repo clock:
-       worldtime.timezone.io API + Asia/Tehran offset, then
-       local clock fallback with +03:30)
-       ============================================================ */
-    var timeBase = Date.now();
-    var syncBase = Date.now();
-    var tehranOffset = 12600000;
-    var onlineSynced = false;
-    var syncInProgress = false;
-    var retryDelay = 15000;
-    var syncTimer = null;
-
-    function getTehranNow() {
-        return new Date(
-            timeBase + (Date.now() - syncBase) + tehranOffset
-        );
-    }
-
-    function scheduleSync(delay) {
-        if (syncTimer !== null) {
-            clearTimeout(syncTimer);
+    var EL = {};
+    function makeSprite(name) {
+        var b = BOX[name];
+        var img = document.createElement("img");
+        img.className = "spr";
+        img.src = SPRITE_FILE[name];
+        img.alt = "";
+        img.draggable = false;
+        img.style.left = b.x + "px";
+        img.style.top = b.y + "px";
+        img.style.width = b.w + "px";
+        img.style.height = b.h + "px";
+        if (PIVOT[name]) {
+            img.style.transformOrigin = (PIVOT[name][0] - b.x) + "px " + (PIVOT[name][1] - b.y) + "px";
+            img.style.webkitTransformOrigin = (PIVOT[name][0] - b.x) + "px " + (PIVOT[name][1] - b.y) + "px";
         }
-        syncTimer = setTimeout(syncTime, delay);
+        if (name === "butterfly") {
+            img.style.transformOrigin = BFLY_BODY[0] + "px " + BFLY_BODY[1] + "px";
+            img.style.webkitTransformOrigin = BFLY_BODY[0] + "px " + BFLY_BODY[1] + "px";
+            img.style.opacity = "0";
+        }
+        world.appendChild(img);
+        EL[name] = img;
+        return img;
     }
+    (function buildSprites() {
+        for (var i = 0; i < ORDER.length; i++) makeSprite(ORDER[i]);
+        for (var k in GEAR_SPIN) {
+            var el = EL[k];
+            var sp = GEAR_SPIN[k];
+            var dur = 360 / Math.abs(sp);
+            el.style.webkitAnimation = (sp > 0 ? "spin " : "spinrev ") + dur.toFixed(1) + "s linear infinite";
+            el.style.animation = (sp > 0 ? "spin " : "spinrev ") + dur.toFixed(1) + "s linear infinite";
+        }
+        EL.bloom_bud_tl_half.style.opacity = "0"; EL.bloom_bud_tl_full.style.opacity = "0";
+        EL.bloom_bud_r_half.style.opacity = "0";  EL.bloom_bud_r_full.style.opacity = "0";
+    }());
 
-    function syncTime() {
-        if (syncInProgress) return;
+    /* ---------------- view fit ---------------- */
+    function layout() {
+        var vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
+        var kx = vw / W, ky = vh / H;
+        world.style.webkitTransform = "scale(" + kx + "," + ky + ")";
+        world.style.transform = "scale(" + kx + "," + ky + ")";
+    }
+    if (window.addEventListener) window.addEventListener("resize", layout, false);
+    layout();
 
-        syncInProgress = true;
-        var started = Date.now();
-        var completed = false;
+    /* ---------------- one-time official Iran time sync ---------------- */
+    var offsetMs = 12600000;         /* fallback: client clock +03:30 */
+    var timeSynced = false;
+    var syncStarted = Date.now();
+    function setTehranMsAtServer(tehranMsAtServer) {
+        var finished = Date.now();
+        offsetMs = tehranMsAtServer - (syncStarted + (finished - syncStarted) * 0.5) - 0; /* midpoint */
+        timeSynced = true;
+    }
+    function trySync() {
+        syncStarted = Date.now();
         var xhr = new XMLHttpRequest();
-
-        function finish(success) {
-            if (completed) return;
-            completed = true;
-            syncInProgress = false;
-
-            if (success) {
-                scheduleSync(60000);
-            } else {
-                scheduleSync(retryDelay);
-            }
-        }
-
-        xhr.open(
-            "GET",
-            "https://worldtime.timezone.io/api/timezone/Asia/Tehran",
-            true
-        );
-
-        xhr.timeout = 8000;
-
+        xhr.open("GET", "https://worldtime.timezone.io/api/timezone/Asia/Tehran", true);
+        xhr.timeout = 7000;
         xhr.onreadystatechange = function () {
-            if (xhr.readyState !== 4 || completed) return;
-
+            if (xhr.readyState !== 4) return;
+            var ok = false;
             if (xhr.status >= 200 && xhr.status < 300) {
                 try {
                     var data = JSON.parse(xhr.responseText);
-                    var serverEpoch = Number(data.unixtime) * 1000;
-                    var offsetText = data.utc_offset || "+03:30";
-                    var sign = offsetText.charAt(0) === "-" ? -1 : 1;
-                    var parts = offsetText.substring(1).split(":");
-
-                    var offsetHours = parseInt(parts[0], 10);
-                    var offsetMins = parseInt(parts[1], 10);
-                    var offsetMinutes = offsetHours * 60 + offsetMins;
-
-                    if (
-                        serverEpoch > 0 &&
-                        isFinite(offsetMinutes) &&
-                        parts.length === 2
-                    ) {
-                        var finished = Date.now();
-
-                        timeBase = serverEpoch + (finished - started) / 2;
-                        syncBase = finished;
-                        tehranOffset = sign * offsetMinutes * 60000;
-                        onlineSynced = true;
-
-                        finish(true);
-                        return;
+                    var uni = Number(data.unixtime);
+                    var off = data.utc_offset || "+03:30";
+                    var sign = off.charAt(0) === "-" ? -1 : 1;
+                    var parts = off.substring(1).split(":");
+                    var mins = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+                    if (uni > 0 && isFinite(mins) && parts.length === 2) {
+                        setTehranMsAtServer(uni * 1000 + sign * mins * 60000);
+                        ok = true;
                     }
                 } catch (e) {}
             }
-
-            finish(false);
+            if (!ok) trySync2();
         };
-
-        xhr.onerror = function () {
-            finish(false);
-        };
-
-        xhr.ontimeout = function () {
-            finish(false);
-        };
-
-        try {
-            xhr.send();
-        } catch (e) {
-            finish(false);
-        }
+        xhr.onerror = function () { trySync2(); };
+        xhr.ontimeout = function () { trySync2(); };
+        try { xhr.send(); } catch (e) { trySync2(); }
     }
-
-    /* ============================================================
-       VIEW FIT
-       ============================================================ */
-    function resize() {
-        W = window.innerWidth || 1920;
-        H = window.innerHeight || 1080;
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-        canvas.style.width = W + "px";
-        canvas.style.height = H + "px";
-
-        scale = Math.min(W / DESIGN_W, H / DESIGN_H);
-        ox = (W - DESIGN_W * scale) / 2;
-        oy = (H - DESIGN_H * scale) / 2;
-    }
-
-    function applyDesignTransform() {
-        /* v5: the 1920x1080 scene is drawn at SCENE_FIT anchored to the bottom-centre
-           inside the fitted design frame, giving the crown gears breathing room at the top */
-        var fx0 = (DESIGN_W - DESIGN_W * SCENE_FIT) / 2;
-        var fy0 = DESIGN_H - DESIGN_H * SCENE_FIT - SCENE_BOT_GAP;
-        ctx.setTransform(
-            dpr * scale * SCENE_FIT, 0, 0, dpr * scale * SCENE_FIT,
-            dpr * (ox + fx0 * scale), dpr * (oy + fy0 * scale)
-        );
-    }
-
-    /* ============================================================
-       SMALL HELPERS
-       ============================================================ */
-    function clamp(v, a, b) {
-        return v < a ? a : (v > b ? b : v);
-    }
-
-    var OMEGA = Math.PI / 4; /* 2*PI / 8s -> all flame motion loops every 8s */
-
-    function flick(t) {
-        return (
-            0.46 * Math.sin(OMEGA * 4 * t + 0.4) +
-            0.30 * Math.sin(OMEGA * 7 * t + 1.9) +
-            0.24 * Math.sin(OMEGA * 11 * t + 0.7) +
-            0.19 * Math.sin(OMEGA * 17 * t + 2.4) +
-            0.13 * Math.sin(OMEGA * 23 * t + 1.1) +
-            0.10 * Math.sin(OMEGA * 31 * t + 0.2)
-        ) / 1.42;
-    }
-
-    function heightMod(t) {
-        return (
-            0.60 * Math.sin(OMEGA * 5 * t + 0.5) +
-            0.40 * Math.sin(OMEGA * 9 * t + 2.0) +
-            0.22 * Math.sin(OMEGA * 15 * t + 1.2)
-        ) / 1.22;
-    }
-
-    function swayX(t) {
-        return (
-            5.4 * Math.sin(OMEGA * 2 * t + 0.9) +
-            2.8 * Math.sin(OMEGA * 3 * t + 2.1) +
-            1.5 * Math.sin(OMEGA * 5 * t + 0.35) +
-            0.8 * Math.sin(OMEGA * 9 * t + 1.7)
-        );
-    }
-
-    /* ============================================================
-       WARM CANDLELIGHT SPRITE (pre-rendered in Python as candle_glow.png:
-       Gaussian / exponential falloff, strict alpha 0 well inside the box,
-       dithered against 8-bit TV banding). No runtime radial gradients —
-       older Hisense VIDAA WebKit rendered those as hard-edged flat discs.
-       ============================================================ */
-    function buildLightMap() {
-        /* kept as a no-op name for compatibility; all light is the pre-baked sprite */
-    }
-
-    /* ============================================================
-       PAINTERLY ANTIQUE-BRASS CLOCK HANDS (baked sprites)
-       the PNG sprites are exported by render_mantel_preview.py
-       (same pixels as the preview renderer), composited on an
-       offscreen layer with a world-frame down-right cast shadow,
-       a sculpted dome boss, and candle-flicker brass lighting.
-       ============================================================ */
-    var HAND_BOX = 332;                 /* half-size of the hand layer (design px) */
-    var HAND_LAYER_SIZE = 664;
-    var SHADOW_DX = 4.6, SHADOW_DY = 6.0;
-    var HAND_LIGHT_U = [-1.0, -0.30, 0.15, 1.0];
-    var HAND_LIGHT_RGB = [[40, 20, 7], [96, 54, 22], [255, 196, 120], [255, 204, 132]];
-    var HAND_LIGHT_A = [0.24, 0.07, 0.03, 0.20];
-    var HAND_LDX = WICK_X - DIAL_CX;
-    var HAND_LDY = 572.0 - DIAL_CY;
-    var HAND_LDL = Math.sqrt(HAND_LDX * HAND_LDX + HAND_LDY * HAND_LDY);
-    var HAND_LIGHT_DIR_X = HAND_LDX / HAND_LDL;   /* toward the candle (left) */
-    var HAND_LIGHT_DIR_Y = HAND_LDY / HAND_LDL;
-
-    var SPRITES = {
-        hour: "hands_hour.png", minute: "hands_minute.png", second: "hands_second.png",
-        shadowHour: "shadow_hour.png", shadowMinute: "shadow_minute.png",
-        shadowSecond: "shadow_second.png", boss: "boss.png",
-        gear_left: "gear_left.png", gear_top: "gear_top.png",
-        gear_pinion: "gear_pinion.png", gear_right: "gear_right.png",
-        gear_left_sh: "gear_left_sh.png", gear_top_sh: "gear_top_sh.png",
-        gear_pinion_sh: "gear_pinion_sh.png", gear_right_sh: "gear_right_sh.png",
-        bridge: "bridge_front.png", cavityMask: "cavity_mask.png",
-        crown_left: "crown_left.png", crown_left_sh: "crown_left_sh.png", crown_left_fg: "crown_left_fg.png",
-        crown_big: "crown_big.png", crown_big_sh: "crown_big_sh.png", crown_big_fg: "crown_big_fg.png",
-        crown_r1: "crown_r1.png", crown_r1_sh: "crown_r1_sh.png", crown_r1_fg: "crown_r1_fg.png",
-        crown_r2: "crown_r2.png", crown_r2_sh: "crown_r2_sh.png", crown_r2_fg: "crown_r2_fg.png"
-    };
-    var sprites = {};
-    var spritesNight = {};       /* night-toned copies of every brass sprite */
-    var spritesLoaded = 0, spritesTotal = 0, spritesReady = false;
-
-    var handLayer = document.createElement("canvas");
-    handLayer.width = HAND_LAYER_SIZE;
-    handLayer.height = HAND_LAYER_SIZE;
-    var hctx = handLayer.getContext("2d");
-
-    function nightName(fn) {
-        return fn.replace(/\.png$/, "_night.png");
-    }
-
-    function spriteDone() {
-        spritesLoaded++;
-        if (spritesLoaded >= spritesTotal) {
-            spritesReady = true;
-            checkReady();
-        }
-    }
-
-    function loadSprites() {
-        for (var key in SPRITES) {
-            if (!SPRITES.hasOwnProperty(key)) continue;
-            (function (k) {
-                var nightVariant = (k !== "cavityMask");
-                spritesTotal += nightVariant ? 2 : 1;
-                var im = new Image();
-                im.onload = function () { sprites[k] = im; spriteDone(); };
-                im.onerror = function () { spriteDone(); };
-                im.src = SPRITES[k];
-                if (nightVariant) {
-                    var im2 = new Image();
-                    im2.onload = function () { spritesNight[k] = im2; spriteDone(); };
-                    im2.onerror = function () { spriteDone(); };
-                    im2.src = nightName(SPRITES[k]);
-                }
-            }(key));
-        }
-    }
-
-    /* draw a sprite, blended between its day and night tone by nightMix */
-    function drawSpriteOn(c, key, x, y, w, h, nightMix) {
-        var im = sprites[key];
-        if (im) c.drawImage(im, x, y, w, h);
-        if (nightMix > 0.004) {
-            var imn = spritesNight[key];
-            if (imn) {
-                c.globalAlpha = nightMix;
-                c.drawImage(imn, x, y, w, h);
-                c.globalAlpha = 1;
-            }
-        }
-    }
-
-    /* antique stepped escapement: kick + micro overshoot + dead-still rest */
-    function secondHandSteps(frac) {
-        if (frac < SECOND_STEP_OUT) {
-            var u = frac / SECOND_STEP_OUT;
-            return (1 - Math.pow(1 - u, 3)) * (1 + SECOND_OVERSHOOT);
-        }
-        if (frac < SECOND_STEP_SETTLE) {
-            var v = (frac - SECOND_STEP_OUT) / (SECOND_STEP_SETTLE - SECOND_STEP_OUT);
-            return 1 + SECOND_OVERSHOOT * Math.pow(1 - v, 2.2);
-        }
-        return 1;
-    }
-
-    function drawHands(tehranPseudoMs, fl, nightMix) {
-        if (nightMix === undefined) nightMix = 0;
-        var d = new Date(tehranPseudoMs);
-        var ms = d.getUTCMilliseconds();
-        var s = d.getUTCSeconds() + ms / 1000;
-        var m = d.getUTCMinutes() + s / 60;
-        var h = (d.getUTCHours() % 12) + m / 60;
-
-        var secInt = Math.floor(s);
-        var secFrac = s - secInt;
-        var aHour = h / 12 * Math.PI * 2;
-        var aMin = m / 60 * Math.PI * 2;
-        var aSec = ((secInt + secondHandSteps(secFrac)) % 60) / 60 * Math.PI * 2;
-
-        if (!spritesReady) return;
-
-        var LX = DIAL_CX - HAND_BOX, LY = DIAL_CY - HAND_BOX;
-        var ccx = DIAL_CX - LX, ccy = DIAL_CY - LY;
-
-        hctx.setTransform(1, 0, 0, 1, 0, 0);
-        hctx.globalAlpha = 1;
-        hctx.globalCompositeOperation = "source-over";
-        hctx.clearRect(0, 0, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
-
-        var hands = [
-            ["hour", "shadowHour", aHour],
-            ["minute", "shadowMinute", aMin],
-            ["second", "shadowSecond", aSec]
-        ];
-        for (var i = 0; i < hands.length; i++) {
-            var bodyKey = hands[i][0], shKey = hands[i][1], ang = hands[i][2];
-            if (sprites[shKey]) {
-                hctx.save();
-                hctx.translate(ccx + SHADOW_DX, ccy + SHADOW_DY);
-                hctx.rotate(ang);
-                drawSpriteOn(hctx, shKey, -310, -310, 620, 620, nightMix);
-                hctx.restore();
-            }
-            if (sprites[bodyKey]) {
-                hctx.save();
-                hctx.translate(ccx, ccy);
-                hctx.rotate(ang);
-                drawSpriteOn(hctx, bodyKey, -310, -310, 620, 620, nightMix);
-                hctx.restore();
-            }
-        }
-        /* sculpted antique-brass dome boss */
-        drawSpriteOn(hctx, "boss", ccx - 50, ccy - 50, 100, 100, nightMix);
-
-        /* world-frame candlelight on the brass (warmer toward the flame) + live flicker */
-        var fs = 0.95 + 0.24 * fl;
-        var g = hctx.createLinearGradient(
-            ccx - DIAL_R * HAND_LIGHT_DIR_X, ccy - DIAL_R * HAND_LIGHT_DIR_Y,
-            ccx + DIAL_R * HAND_LIGHT_DIR_X, ccy + DIAL_R * HAND_LIGHT_DIR_Y
-        );
-        for (var k = 0; k < 4; k++) {
-            var a = HAND_LIGHT_A[k] * fs;
-            if (a < 0) a = 0;
-            if (a > 0.9) a = 0.9;
-            g.addColorStop(
-                (HAND_LIGHT_U[k] + 1) / 2,
-                "rgba(" + HAND_LIGHT_RGB[k][0] + "," + HAND_LIGHT_RGB[k][1] + "," +
-                HAND_LIGHT_RGB[k][2] + "," + a.toFixed(3) + ")"
-            );
-        }
-        hctx.globalCompositeOperation = "source-atop";
-        hctx.fillStyle = g;
-        hctx.fillRect(0, 0, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
-        hctx.globalCompositeOperation = "source-over";
-
-        ctx.drawImage(handLayer, LX, LY, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
-    }
-
-    /* ============================================================
-       v3: ANIMATED ANTIQUE-BRASS GEAR TRAIN (behind the bridge bar)
-       chain: left <-> top <-> pinion <-> right  (strictly alternating)
-       equal module -> physically consistent ratios  wi/zi = -wj/zj
-       teeth interleave (phase pi offset), loop is periodic over 8 s
-       ============================================================ */
-    function gearPitch(z) {
-        return GEAR_M * z / 2.0;
-    }
-
-    function circleInter(a, ra, b, rb) {
-        var dx = b[0] - a[0], dy = b[1] - a[1];
-        var d = Math.sqrt(dx * dx + dy * dy);
-        var xa = (ra * ra + d * d - rb * rb) / (2.0 * d);
-        var h = Math.sqrt(Math.max(ra * ra - xa * xa, 0.0));
-        var ux = dx / d, uy = dy / d;
-        var p1 = [a[0] + xa * ux - h * uy, a[1] + xa * uy + h * ux];
-        var p2 = [a[0] + xa * ux + h * uy, a[1] + xa * uy - h * ux];
-        return (p1[1] < p2[1]) ? p1 : p2;
-    }
-
-    function buildGearTrain() {
-        var zl = 18, zt = 18, zp = 12, zr = 18;
-        var rpl = gearPitch(zl), rpt = gearPitch(zt);
-        var rpp = gearPitch(zp), rpr = gearPitch(zr);
-
-        var topC = circleInter(GEAR_LEFT_C, rpl + rpt, GEAR_PIN_C, rpp + rpt);
-        var rightC = [
-            GEAR_PIN_C[0] + (rpp + rpr) * Math.cos(GEAR_RIGHT_ANG),
-            GEAR_PIN_C[1] + (rpp + rpr) * Math.sin(GEAR_RIGHT_ANG)
-        ];
-
-        /* w_left cw -> w_top ccw -> w_pinion cw (faster) -> w_right ccw */
-        var w1 = GEAR_W0;
-        var w2 = -w1 * zl / zt;
-        var w4 = -w2 * zt / zp;
-        var w3 = -w4 * zp / zr;
-
-        /* tooth phases: neighbouring gear has a gap where this one has a tooth */
-        var d1 = 0.0;
-        var phi12 = Math.atan2(topC[1] - GEAR_LEFT_C[1], topC[0] - GEAR_LEFT_C[0]);
-        var d2 = (zl / zt) * (phi12 - d1) + phi12 + Math.PI - Math.PI / zt;
-        var phi24 = Math.atan2(GEAR_PIN_C[1] - topC[1], GEAR_PIN_C[0] - topC[0]);
-        var d4 = (zt / zp) * (phi24 - d2) + phi24 + Math.PI - Math.PI / zp;
-        var phi43 = Math.atan2(rightC[1] - GEAR_PIN_C[1], rightC[0] - GEAR_PIN_C[0]);
-        var d3 = (zp / zr) * (phi43 - d4) + phi43 + Math.PI - Math.PI / zr;
-
-        function mk(name, c, z, rp, w, d) {
-            return {
-                name: name, c: c, z: z, rp: rp,
-                rOut: rp + GEAR_ADD * GEAR_M,
-                box: 2 * Math.ceil(rp + GEAR_ADD * GEAR_M + 6.5),
-                w: w, d: d
-            };
-        }
-        GEARS = [
-            mk("left", GEAR_LEFT_C, zl, rpl, w1, d1),
-            mk("top", topC, zt, rpt, w2, d2),
-            mk("pinion", GEAR_PIN_C, zp, rpp, w4, d4),
-            mk("right", rightC, zr, rpr, w3, d3)
-        ];
-    }
-
-    var gearLayer = document.createElement("canvas");
-    gearLayer.width = GW;
-    gearLayer.height = GH;
-    var gctx = gearLayer.getContext("2d");
-
-    function drawGears(tSec, fl, nightMix) {
-        if (nightMix === undefined) nightMix = 0;
-        if (!spritesReady) return;
-
-        gctx.setTransform(1, 0, 0, 1, 0, 0);
-        gctx.globalAlpha = 1;
-        gctx.globalCompositeOperation = "source-over";
-        gctx.clearRect(0, 0, GW, GH);
-
-        var i, g, box;
-
-        /* 1 — soft cast shadows on the recessed cavity */
-        for (i = 0; i < GEARS.length; i++) {
-            g = GEARS[i];
-            box = g.box;
-            gctx.save();
-            gctx.translate(g.c[0] + GEAR_SH_DX - GX0, g.c[1] + GEAR_SH_DY - GY0);
-            gctx.rotate(g.d + g.w * tSec);
-            drawSpriteOn(gctx, "gear_" + g.name + "_sh", -box / 2, -box / 2, box, box, nightMix);
-            gctx.restore();
-        }
-
-        /* 2 — the brass gears (all in one plane, teeth interlocking) */
-        for (i = 0; i < GEARS.length; i++) {
-            g = GEARS[i];
-            box = g.box;
-            gctx.save();
-            gctx.translate(g.c[0] - GX0, g.c[1] - GY0);
-            gctx.rotate(g.d + g.w * tSec);
-            drawSpriteOn(gctx, "gear_" + g.name, -box / 2, -box / 2, box, box, nightMix);
-            gctx.restore();
-        }
-
-        /* 3 — clip to the hand-painted oval aperture (alpha mask) */
-        if (sprites.cavityMask) {
-            gctx.globalCompositeOperation = "destination-in";
-            gctx.drawImage(sprites.cavityMask, 0, 0, GW, GH);
-            gctx.globalCompositeOperation = "source-over";
-        }
-
-        /* 4 — world-frame candlelight on the brass + live flicker */
-        var fs = 0.95 + 0.24 * fl;
-        var lg = gctx.createLinearGradient(
-            AP_CX - GEAR_LIGHT_R * HAND_LIGHT_DIR_X - GX0,
-            AP_CY - GEAR_LIGHT_R * HAND_LIGHT_DIR_Y - GY0,
-            AP_CX + GEAR_LIGHT_R * HAND_LIGHT_DIR_X - GX0,
-            AP_CY + GEAR_LIGHT_R * HAND_LIGHT_DIR_Y - GY0
-        );
-        for (var k = 0; k < 4; k++) {
-            var la = HAND_LIGHT_A[k] * fs;
-            if (la < 0) la = 0;
-            if (la > 0.9) la = 0.9;
-            lg.addColorStop(
-                (HAND_LIGHT_U[k] + 1) / 2,
-                "rgba(" + HAND_LIGHT_RGB[k][0] + "," + HAND_LIGHT_RGB[k][1] + "," +
-                HAND_LIGHT_RGB[k][2] + "," + la.toFixed(3) + ")"
-            );
-        }
-        gctx.globalCompositeOperation = "source-atop";
-        gctx.fillStyle = lg;
-        gctx.fillRect(0, 0, GW, GH);
-        gctx.globalCompositeOperation = "source-over";
-
-        /* 5 — composite the gear layer, then the original bridge bar on top */
-        ctx.drawImage(gearLayer, GX0, GY0, GW, GH);
-        drawSpriteOn(ctx, "bridge", BR_X0, BR_Y0, BR_W, BR_H, nightMix);
-    }
-
-    /* ============================================================
-       v4: CROWN & SIDE GEARS (big top-centre gear, upper-left gear,
-       two right-shoulder gears) turning behind the carved arch,
-       fleuron ornament and scroll neck (foreground overlays).
-       Every gear advances an integer number of tooth pitches per 8 s.
-       ============================================================ */
-    var crownLayer = document.createElement("canvas");
-    crownLayer.width = CR_W;
-    crownLayer.height = CR_H;
-    var cctx = crownLayer.getContext("2d");
-
-    function drawCrownGears(tSec, fl, nightMix) {
-        if (nightMix === undefined) nightMix = 0;
-        if (!spritesReady) return;
-
-        cctx.setTransform(1, 0, 0, 1, 0, 0);
-        cctx.globalAlpha = 1;
-        cctx.globalCompositeOperation = "source-over";
-        cctx.clearRect(0, 0, CR_W, CR_H);
-
-        var i, g, ang, box;
-
-        /* 1 — soft cast shadows */
-        for (i = 0; i < CROWN.length; i++) {
-            g = CROWN[i];
-            box = g.box;
-            ang = g.d + g.w * tSec;
-            cctx.save();
-            cctx.translate(g.cx + CR_SH_DX - CR_X0, g.cy + CR_SH_DY - CR_Y0);
-            cctx.rotate(ang);
-            drawSpriteOn(cctx, "crown_" + g.name + "_sh", -box / 2, -box / 2, box, box, nightMix);
-            cctx.restore();
-        }
-
-        /* 2 — the brass gears */
-        for (i = 0; i < CROWN.length; i++) {
-            g = CROWN[i];
-            box = g.box;
-            ang = g.d + g.w * tSec;
-            cctx.save();
-            cctx.translate(g.cx - CR_X0, g.cy - CR_Y0);
-            cctx.rotate(ang);
-            drawSpriteOn(cctx, "crown_" + g.name, -box / 2, -box / 2, box, box, nightMix);
-            cctx.restore();
-        }
-
-        /* 3 — world-frame candlelight on the brass + live flicker */
-        var fs = 0.95 + 0.24 * fl;
-        var lg = cctx.createLinearGradient(
-            CR_LIGHT_CX - CR_LIGHT_R * HAND_LIGHT_DIR_X - CR_X0,
-            CR_LIGHT_CY - CR_LIGHT_R * HAND_LIGHT_DIR_Y - CR_Y0,
-            CR_LIGHT_CX + CR_LIGHT_R * HAND_LIGHT_DIR_X - CR_X0,
-            CR_LIGHT_CY + CR_LIGHT_R * HAND_LIGHT_DIR_Y - CR_Y0
-        );
-        for (var k = 0; k < 4; k++) {
-            var la = HAND_LIGHT_A[k] * fs;
-            if (la < 0) la = 0;
-            if (la > 0.9) la = 0.9;
-            lg.addColorStop(
-                (HAND_LIGHT_U[k] + 1) / 2,
-                "rgba(" + HAND_LIGHT_RGB[k][0] + "," + HAND_LIGHT_RGB[k][1] + "," +
-                HAND_LIGHT_RGB[k][2] + "," + la.toFixed(3) + ")"
-            );
-        }
-        cctx.globalCompositeOperation = "source-atop";
-        cctx.fillStyle = lg;
-        cctx.fillRect(0, 0, CR_W, CR_H);
-        cctx.globalCompositeOperation = "source-over";
-
-        /* 4 — composite the crown layer, then the original foreground on top */
-        ctx.drawImage(crownLayer, CR_X0, CR_Y0, CR_W, CR_H);
-        for (i = 0; i < CROWN.length; i++) {
-            g = CROWN[i];
-            drawSpriteOn(ctx, "crown_" + g.name + "_fg", g.fg[0], g.fg[1], g.fg[2], g.fg[3], nightMix);
-        }
-    }
-
-    /* ============================================================
-       LIVING CANDLE FLAME
-       ============================================================ */
-    function flamePath(c, cx, baseY, fh, halfW, sway, t, k) {
-        var N = 22, i, s, p, hw, dx, y;
-        var R = [], L = [];
-        for (i = 0; i <= N; i++) {
-            s = i / N;
-            p = Math.pow(s, 0.52) * Math.pow(1 - s, 1.05);
-            hw = halfW * k * (p / 0.3711);
-            if (i === 0) hw = halfW * k * 0.11;
-            dx = sway * k * Math.pow(s, 1.7) +
-                 k * 2.4 * Math.pow(s, 1.5) *
-                 Math.sin(Math.PI * (1.6 * t + s * 2.2));
-            y = baseY - fh * k * s;
-            R.push([cx + dx + hw, y]);
-            L.push([cx + dx - hw, y]);
-        }
-
-        c.beginPath();
-        c.moveTo(L[0][0], L[0][1]);
-        for (i = 1; i < N; i++) {
-            var mx = (L[i][0] + L[i + 1][0]) / 2;
-            var my = (L[i][1] + L[i + 1][1]) / 2;
-            c.quadraticCurveTo(L[i][0], L[i][1], mx, my);
-        }
-        c.quadraticCurveTo(L[N][0], L[N][1], L[N][0], L[N][1]);
-        for (i = N - 1; i >= 1; i--) {
-            var mx2 = (R[i][0] + R[i - 1][0]) / 2;
-            var my2 = (R[i][1] + R[i - 1][1]) / 2;
-            c.quadraticCurveTo(R[i][0], R[i][1], mx2, my2);
-        }
-        c.quadraticCurveTo(R[0][0], R[0][1], L[0][0], L[0][1]);
-        c.closePath();
-    }
-
-    function drawFlame(t, fl) {
-        var fh = FLAME_H * (1 + 0.055 * heightMod(t));
-        var halfW = FLAME_W * (1 + 0.030 * Math.sin(OMEGA * 6 * t + 1.1));
-        var sway = swayX(t);
-        var cx = WICK_X + 0.6 * Math.sin(OMEGA * 4 * t + 0.9);
-        var baseY = WICK_BASE_Y - 1.0;
-        var br = 1 + 0.11 * fl; /* brightness breathing */
-
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-
-        /* 1 — (v5) the soft outer halo is the pre-baked Gaussian candle_glow.png sprite
-           drawn behind the flame — NO runtime radial gradients (they turned into
-           hard-edged flat discs on Hisense VIDAA WebKit). */
-
-        /* 2 — blue-violet combustion base hugging the wick (pre-baked soft sprite) */
-        var bw = halfW * 0.95;
-        if (sparkBlueImg && sparkBlueImg.complete && sparkBlueImg.naturalWidth) {
-            ctx.globalAlpha = clamp(0.62 * br, 0, 1);
-            ctx.drawImage(sparkBlueImg, cx - bw, baseY - fh * 0.07 - bw * 0.42, bw * 2, bw * 0.84);
-            ctx.globalAlpha = 1;
-        }
-
-        /* 3 — outer golden plume (two soft passes) */
-        var gOut = ctx.createLinearGradient(0, baseY, 0, baseY - fh);
-        gOut.addColorStop(0.00, "rgba(255,104,20," + (0.34 * br).toFixed(3) + ")");
-        gOut.addColorStop(0.20, "rgba(255,146,42," + (0.50 * br).toFixed(3) + ")");
-        gOut.addColorStop(0.50, "rgba(255,178,64," + (0.52 * br).toFixed(3) + ")");
-        gOut.addColorStop(0.76, "rgba(255,150,40," + (0.38 * br).toFixed(3) + ")");
-        gOut.addColorStop(0.92, "rgba(255,112,24," + (0.17 * br).toFixed(3) + ")");
-        gOut.addColorStop(1.00, "rgba(255,100,18,0)");
-
-        ctx.fillStyle = gOut;
-        flamePath(ctx, cx, baseY, fh, halfW, sway, t, 1.13);
-        ctx.fill();
-        ctx.fillStyle = gOut;
-        ctx.globalAlpha = 0.85;
-        flamePath(ctx, cx, baseY, fh, halfW, sway, t, 1.00);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-
-        /* 4 — luminous amber-white body */
-        var gBody = ctx.createLinearGradient(0, baseY, 0, baseY - fh * 0.74);
-        gBody.addColorStop(0.00, "rgba(255,198,92," + (0.46 * br).toFixed(3) + ")");
-        gBody.addColorStop(0.28, "rgba(255,220,128," + (0.62 * br).toFixed(3) + ")");
-        gBody.addColorStop(0.62, "rgba(255,228,160," + (0.55 * br).toFixed(3) + ")");
-        gBody.addColorStop(0.88, "rgba(255,200,100," + (0.24 * br).toFixed(3) + ")");
-        gBody.addColorStop(1.00, "rgba(255,184,80,0)");
-        ctx.fillStyle = gBody;
-        flamePath(ctx, cx, baseY, fh * 0.76, halfW, sway, t, 0.74);
-        ctx.fill();
-
-        /* 5 — hot white-yellow inner tongue */
-        var gCore = ctx.createLinearGradient(0, baseY, 0, baseY - fh * 0.50);
-        gCore.addColorStop(0.00, "rgba(255,240,196," + (0.46 * br).toFixed(3) + ")");
-        gCore.addColorStop(0.35, "rgba(255,248,220," + (0.74 * br).toFixed(3) + ")");
-        gCore.addColorStop(0.70, "rgba(255,240,188," + (0.54 * br).toFixed(3) + ")");
-        gCore.addColorStop(1.00, "rgba(255,220,120,0)");
-        ctx.fillStyle = gCore;
-        flamePath(ctx, cx, baseY, fh * 0.52, halfW, sway, t, 0.46);
-        ctx.fill();
-
-        /* 6 — incandescent center */
-        var gHot = ctx.createLinearGradient(0, baseY, 0, baseY - fh * 0.30);
-        gHot.addColorStop(0.00, "rgba(255,252,232,0.0)");
-        gHot.addColorStop(0.25, "rgba(255,253,240," + (0.72 * br).toFixed(3) + ")");
-        gHot.addColorStop(0.62, "rgba(255,250,222," + (0.46 * br).toFixed(3) + ")");
-        gHot.addColorStop(1.00, "rgba(255,238,170,0)");
-        ctx.fillStyle = gHot;
-        flamePath(ctx, cx, baseY, fh * 0.34, halfW, sway, t, 0.26);
-        ctx.fill();
-
-        /* 7 — rising ember motes */
-        for (var mi = 0; mi < 7; mi++) {
-            var per = 8 / [3, 2, 4, 3, 5, 3, 4][mi];
-            var u = ((t / per) + mi * 0.37) % 1;
-            if (u < 0) u += 1;
-            var ey = baseY - fh * (0.72 + 0.78 * u);
-            var ex = cx + sway * (0.8 + 0.9 * u) +
-                     9 * Math.sin(u * 6.5 + mi * 1.9) * (0.35 + u);
-            var ea = Math.sin(Math.PI * Math.min(1, u * 1.12)) *
-                     0.42 * br * (0.55 + 0.45 * Math.sin(OMEGA * 7 * t + mi));
-            var er = 1.6 + 1.9 * u;
-            if (emberDotImg && emberDotImg.complete && emberDotImg.naturalWidth) {
-                var rr = er * 2.6;
-                ctx.globalAlpha = clamp(ea, 0, 1);
-                ctx.drawImage(emberDotImg, ex - rr, ey - rr, rr * 2, rr * 2);
-            }
-        }
-        ctx.globalAlpha = 1;
-
-        ctx.restore();
-
-        /* 8 — charred wick silhouette inside the flame + glowing ember tip */
-        ctx.save();
-        ctx.globalCompositeOperation = "source-over";
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(368.2, 590.5);
-        ctx.quadraticCurveTo(369.6, 574.0, 372.4, 562.5);
-        ctx.quadraticCurveTo(373.8, 559.0, 375.0, 556.4);
-        ctx.lineWidth = 3.8;
-        ctx.strokeStyle = "rgba(26,14,7,0.80)";
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(369.0, 588.0);
-        ctx.quadraticCurveTo(370.2, 573.0, 373.0, 560.0);
-        ctx.lineWidth = 1.8;
-        ctx.strokeStyle = "rgba(70,30,10,0.50)";
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        if (emberDotImg && emberDotImg.complete && emberDotImg.naturalWidth) {
-            var wr = 7.5;
-            ctx.globalAlpha = clamp(0.55 * br, 0, 1);
-            ctx.drawImage(emberDotImg, 374.4 - wr, 559.6 - wr, wr * 2, wr * 2);
-            ctx.globalAlpha = 1;
-        }
-        ctx.restore();
-    }
-
-    /* ============================================================
-       FRAME RENDER
-       ============================================================ */
-    var EDGE_EXT = 6000;   /* design px of edge-stretched backdrop for non-16:9 views */
-
-    function drawBackdrop(nightMix, stretchEdges) {
-        var ew = DESIGN_W + 2 * BG_PAD, eh = DESIGN_H + 2 * BG_PAD;
-        drawBackdropOne(bgImg, 1);
-        if (nightMix > 0 && bgNightReady) {
-            drawBackdropOne(bgNightImg, clamp(nightMix, 0, 1));
-        }
-
-        function drawBackdropOne(img, alpha) {
-            ctx.globalAlpha = alpha;
-            ctx.drawImage(img, -BG_PAD, -BG_PAD, ew, eh);
-            if (stretchEdges) {
-                var iw = img.width, ih = img.height;
-                ctx.drawImage(img, 0, 0, 4, ih,
-                    -BG_PAD - EDGE_EXT, -BG_PAD, EDGE_EXT + 1, eh);
-                ctx.drawImage(img, iw - 4, 0, 4, ih,
-                    DESIGN_W + BG_PAD - 1, -BG_PAD, EDGE_EXT + 1, eh);
-                ctx.drawImage(img, 0, 0, iw, 4,
-                    -BG_PAD - EDGE_EXT, -BG_PAD - EDGE_EXT, ew + 2 * EDGE_EXT, EDGE_EXT + 1);
-                ctx.drawImage(img, 0, ih - 4, iw, 4,
-                    -BG_PAD - EDGE_EXT, DESIGN_H + BG_PAD - 1, ew + 2 * EDGE_EXT, EDGE_EXT + 1);
-            }
-            ctx.globalAlpha = 1;
-        }
-    }
-
-    function renderFrame(tSec, tehranPseudoMs) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = "source-over";
-        ctx.fillStyle = "#0c0705";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        var nightMix = getNightMix(tehranPseudoMs);
-
-        applyDesignTransform();
-
-        if (bgReady) {
-            /* backdrops are pre-extended by BG_PAD on every side with real painted
-               oil-brush texture (AI outpaint, no blur) so the slightly smaller scene
-               sits inside an edge-to-edge full-bleed 1920x1080 frame.
-               On non-16:9 viewports the same backdrop is stretched outward from its own
-               outer 4 px so the letterbox matches pixel-for-pixel at the scene border. */
-            drawBackdrop(nightMix, (ox > 0.5 || oy > 0.5));
-
-            var fl = flick(tSec);
-
-            /* pre-baked, dithered Gaussian candle light (normal alpha, gentle flicker) */
-            if (glowReady) {
-                ctx.globalAlpha = clamp((0.80 + 0.16 * fl) * (0.86 + 0.14 * nightMix), 0.50, 1.0);
-                ctx.drawImage(glowImg, GLOW_X, GLOW_Y, GLOW_W, GLOW_H);
-                ctx.globalAlpha = 1;
-            }
-
-            /* living flame */
-            drawFlame(tSec, fl);
-
-            /* animated brass gear train behind the bridge bar */
-            if (spritesReady) {
-                drawCrownGears(tSec, fl, nightMix);
-                drawGears(tSec, fl, nightMix);
-            }
-
-            /* live official-time hands */
-            if (spritesReady) {
-                drawHands(tehranPseudoMs, fl, nightMix);
-            }
-        }
-
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
-
-    var t0 = Date.now();
-
-    function loop() {
-        var tSec = (Date.now() - t0) / 1000;
-        var nowMs = getTehranNow().getTime();
-        renderFrame(tSec, nowMs);
-        updateTickAudio(nowMs);
-        raf = window.requestAnimationFrame ||
-              window.webkitRequestAnimationFrame;
-        if (raf) {
-            raf(loop);
-        } else {
-            window.setTimeout(loop, 33);
-        }
-    }
-
-    /* ============================================================
-       v6: COZY ANTIQUE ESCAPEMENT "tick... tock..."
-       PRIMARY: two tiny real MP3 files (tick.mp3 / tock.mp3, baked offline from the
-       exact same synth) played with plain HTML5 <audio> elements — pure Web Audio
-       synthesis stays silent on some Hisense VIDAA / Smart-TV Chromium browsers.
-       FALLBACK: the old Web Audio synth, used only if <audio> fails.
-       Even seconds = tick (crisper / slightly higher), odd = tock.
-       Unlocked on the first OK / click / key / touch; tries autoplay once at boot.
-       Mute with the M key or ?sound=off
-       ============================================================ */
-    var AUDIO_CTOR = window.AudioContext || window.webkitAudioContext;
-    var actx = null;
-    var noiseBuf = null;
-    var soundOn = !SOUND_QUERY_OFF;
-    var lastTickSec = -1;
-    var sndHintEl = document.getElementById("sndhint");
-    var tickEl = document.getElementById("tickAudio");
-    var tockEl = document.getElementById("tockAudio");
-    var htmlOk = !!(tickEl && tockEl);
-    var audioUnlocked = false;
-    var primeStarted = false;
-
-    function updateSoundHint() {
-        if (!sndHintEl) return;
-        var needTap = soundOn && htmlOk && !audioUnlocked;
-        sndHintEl.style.display = needTap ? "block" : "none";
-    }
-
-    /* ---- Web Audio (fallback only) ---- */
-    function ensureAudio() {
-        if (!AUDIO_CTOR) return null;
-        if (!actx) {
-            try {
-                actx = new AUDIO_CTOR();
-            } catch (e) {
-                actx = null;
-                return null;
-            }
-            try {
-                var len = Math.floor(actx.sampleRate * 0.25);
-                noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
-                var data = noiseBuf.getChannelData(0);
-                for (var i = 0; i < len; i++) {
-                    data[i] = Math.random() * 2 - 1;
-                }
-            } catch (e2) {
-                noiseBuf = null;
-            }
-        }
-        if (actx.state === "suspended") {
-            try { actx.resume(); } catch (e3) {}
-            window.setTimeout(updateSoundHint, 250);
-            window.setTimeout(updateSoundHint, 800);
-        }
-        return actx;
-    }
-
-    function playWebAudioTick(isTock) {
-        var c = actx;
-        if (!c || c.state !== "running" || !noiseBuf) return;
-        var t = c.currentTime;
-        var fN = isTock ? 1760 : 2240;   /* escapement click (band-pass noise) */
-        var fP = isTock ? 1150 : 1420;   /* tiny brass ping */
-        var fB = isTock ? 262 : 320;     /* soft wooden case thump */
-        var gN = isTock ? 0.115 : 0.130;
-
-        try {
-            /* 1 — escapement noise click */
-            var src = c.createBufferSource();
-            src.buffer = noiseBuf;
-            var bp = c.createBiquadFilter();
-            bp.type = "bandpass";
-            bp.frequency.value = fN;
-            bp.Q.value = 5.5;
-            var gn = c.createGain();
-            gn.gain.setValueAtTime(0.0001, t);
-            gn.gain.exponentialRampToValueAtTime(gN, t + 0.003);
-            gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.034);
-            src.connect(bp);
-            bp.connect(gn);
-            gn.connect(c.destination);
-            src.start(t);
-            src.stop(t + 0.05);
-
-            /* 2 — tiny brass ping */
-            var osc = c.createOscillator();
-            osc.type = "triangle";
-            osc.frequency.setValueAtTime(fP, t);
-            var gp = c.createGain();
-            gp.gain.setValueAtTime(0.0001, t);
-            gp.gain.exponentialRampToValueAtTime(0.038, t + 0.004);
-            gp.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
-            osc.connect(gp);
-            gp.connect(c.destination);
-            osc.start(t);
-            osc.stop(t + 0.07);
-
-            /* 3 — soft woody case thump */
-            var osc2 = c.createOscillator();
-            osc2.type = "sine";
-            osc2.frequency.setValueAtTime(fB, t);
-            osc2.frequency.exponentialRampToValueAtTime(fB * 0.72, t + 0.05);
-            var gb = c.createGain();
-            gb.gain.setValueAtTime(0.0001, t);
-            gb.gain.exponentialRampToValueAtTime(0.085, t + 0.006);
-            gb.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
-            osc2.connect(gb);
-            gb.connect(c.destination);
-            osc2.start(t);
-            osc2.stop(t + 0.09);
-        } catch (e) {}
-    }
-
-    /* ---- HTML5 <audio> (primary) ---- */
-    function htmlAudioFailed() {
-        htmlOk = false;
-        updateSoundHint();
-    }
-
-    if (tickEl) {
-        tickEl.addEventListener("error", htmlAudioFailed, false);
-    }
-    if (tockEl) {
-        tockEl.addEventListener("error", htmlAudioFailed, false);
-    }
-
-    function playHtmlTick(isTick) {
-        var el = isTick ? tickEl : tockEl;
-        if (!el) return false;
-        try {
-            try { el.currentTime = 0; } catch (e0) {}
-            var p = el.play();
-            if (p && typeof p.catch === "function") {
-                p.catch(function () { /* silent: autoplay blocked or TV decoder hiccup */ });
-            }
-            return true;
-        } catch (e1) {
-            return false;
-        }
-    }
-
-    /* Prime both <audio> elements at volume 0 inside a user gesture (or at boot when
-       autoplay is allowed). Either promise resolving means media playback is unlocked. */
-    function primeAudio() {
-        if (audioUnlocked || !htmlOk) return;
-        if (!tickEl || !tockEl) return;
-        primeStarted = true;
-        var els = [tickEl, tockEl];
-        var remaining = els.length;
-        var anyOk = false;
-        for (var i = 0; i < els.length; i++) {
-            (function (el) {
-                var settled = false;
-                function done(ok) {
-                    if (settled) return;
-                    settled = true;
-                    try { el.pause(); } catch (e1) {}
-                    try { el.currentTime = 0; } catch (e2) {}
-                    try { el.volume = 1; } catch (e3) {}
-                    if (ok) anyOk = true;
-                    remaining--;
-                    if (remaining <= 0) {
-                        if (anyOk) audioUnlocked = true;
-                        updateSoundHint();
-                    }
-                }
+    var tried2 = false;
+    function trySync2() {
+        if (tried2) return; tried2 = true;
+        syncStarted = Date.now();
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "https://timeapi.io/api/time/current/zone?timeZone=Asia%2FTehran", true);
+        xhr.timeout = 7000;
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) return;
+            if (xhr.status >= 200 && xhr.status < 300) {
                 try {
-                    el.volume = 0;
-                    try { el.currentTime = 0; } catch (e0) {}
-                    var p = el.play();
-                    if (p && typeof p.then === "function") {
-                        p.then(function () { done(true); }, function () { done(false); });
-                        window.setTimeout(function () { done(true); }, 160);
-                    } else {
-                        /* very old browsers: play() returns undefined */
-                        window.setTimeout(function () { done(true); }, 70);
-                    }
-                } catch (e4) { done(false); }
-            }(els[i]));
-        }
-    }
-    function playTickSound(isTick) {
-        if (!soundOn) return;
-        if (htmlOk) {
-            if (audioUnlocked) {
-                if (playHtmlTick(isTick)) return;
-                htmlAudioFailed();
-            } else if (!primeStarted) {
-                /* never tried: one silent attempt in case the TV allows autoplay */
-                primeAudio();
+                    var d = JSON.parse(xhr.responseText);
+                    var ms = Date.UTC(d.year, d.month - 1, d.day, d.hour, d.minute, d.seconds, d.milliSeconds || 0);
+                    if (ms > 0) setTehranMsAtServer(ms);
+                } catch (e) {}
             }
-        }
-        /* fallback: Web Audio synth (isTock = !isTick) */
-        ensureAudio();
-        playWebAudioTick(!isTick);
+        };
+        try { xhr.send(); } catch (e) {}
+    }
+    trySync();
+
+    /* optional preview hour: freeze a virtual Tehran time at hour:30:00 */
+    var forceShift = 0;
+    var forceAnchor = null;
+    (function () {
+        if (HOUR_FORCE < 0) return;
+        var t = new Date(Date.now() + offsetMs);
+        forceAnchor = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), Math.floor(HOUR_FORCE), 30, 0, 0);
+        forceShift = forceAnchor - (Date.now() + offsetMs);
+        /* if the sync lands later, keep the virtual wall-clock anchored to the same absolute fields */
+    }());
+    function shiftForSync() {
+        if (HOUR_FORCE < 0) return;
+        forceShift = forceAnchor - (Date.now() + offsetMs);
+    }
+    /* re-anchor preview hour once the official sync arrives */
+    var _origSet = setTehranMsAtServer;
+    setTehranMsAtServer = function (v) { _origSet(v); shiftForSync(); };
+
+    function tehranNow() { return new Date(Date.now() + offsetMs + forceShift); }
+
+    /* ---------------- clock hands ---------------- */
+    function rotateTo(el, deg) {
+        el.style.webkitTransform = "rotate(" + deg.toFixed(2) + "deg)";
+        el.style.transform = "rotate(" + deg.toFixed(2) + "deg)";
+    }
+    var OVERSHOOT = 0.55;   /* degrees kick before the mechanical settle */
+    var lastSecond = -1;
+    function updateHands(s) {
+        var d = tehranNow();
+        var h = d.getUTCHours(), mi = d.getUTCMinutes(), sec = d.getUTCSeconds();
+        var hourAng = (h % 12) * 30 + mi * 0.5 + sec * (0.5 / 60);
+        var minAng = mi * 6 + sec * 0.1;
+        rotateTo(EL.hand_hour, hourAng - REF_HOUR);
+        rotateTo(EL.hand_minute, minAng - REF_MINUTE);
+        return sec;
+    }
+    function tickSecond(force) {
+        var d = tehranNow();
+        var sec = d.getUTCSeconds();
+        var ang = sec * 6 - REF_SECOND;
+        var e = EL.hand_second;
+        /* step kick with slight overshoot then settle (antique recoil) */
+        e.style.webkitTransition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
+        e.style.transition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
+        e.style.webkitTransform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
+        e.style.transform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
+        window.setTimeout(function () {
+            e.style.webkitTransition = "transform 95ms ease-out";
+            e.style.transition = "transform 95ms ease-out";
+            e.style.webkitTransform = "rotate(" + ang.toFixed(2) + "deg)";
+            e.style.transform = "rotate(" + ang.toFixed(2) + "deg)";
+        }, 88);
+        lastSecond = sec;
+        updateHands();
+        updateBloom();
+        maybeHalfHour();
+    }
+    var tickTimer = null;
+    function scheduleTick() {
+        var now = Date.now();
+        var d = new Date(now + offsetMs + forceShift);
+        var ms = d.getUTCMilliseconds();
+        tickTimer = window.setTimeout(function () { tickSecond(); scheduleTick(); }, (1000 - ms) + 8);
     }
 
-    function updateTickAudio(tehranPseudoMs) {
-        var d = new Date(tehranPseudoMs);
-        var si = d.getUTCSeconds();
-        if (lastTickSec === -1) {
-            lastTickSec = si;
+    /* ---------------- rose bloom schedule ---------------- */
+    function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
+    function bloomValue(hf) {
+        var h = ((hf % 24) + 24) % 24;
+        if (h >= 19.5) { return 1 - ease((h - 19.5) / 3.5) * 0.75; }          /* 19:30 -> 23:00 : 1 -> 0.25 */
+        if (h < 5.5)   { return 0.25 * (1 - ease(h / 5.5)); }                  /* 00:00 -> 05:30 : 0.25 -> 0 */
+        if (h < 6.0)   { return 0; }                                           /* closed at dawn */
+        if (h < 11.0)  { return 0.5 * ease((h - 6.0) / 5.0); }                 /* opening to half by 11:00 */
+        if (h < 16.0)  { return 0.5 + 0.5 * ease((h - 11.0) / 5.0); }          /* half -> full by 16:00 */
+        return 1;                                                              /* 16:00 - 19:30 full bloom */
+    }
+    var lastBloomKey = "";
+    function updateBloom() {
+        var d = tehranNow();
+        var hf = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+        var B = bloomValue(hf);
+        var halfOp = B / 0.42; if (halfOp > 1) halfOp = 1;
+        var fullOp = (B - 0.55) / 0.45; if (fullOp < 0) fullOp = 0; if (fullOp > 1) fullOp = 1;
+        var key = halfOp.toFixed(3) + "|" + fullOp.toFixed(3);
+        if (key === lastBloomKey) return;
+        lastBloomKey = key;
+        EL.bloom_bud_tl_half.style.opacity = halfOp.toFixed(3);
+        EL.bloom_bud_r_half.style.opacity = halfOp.toFixed(3);
+        EL.bloom_bud_tl_full.style.opacity = fullOp.toFixed(3);
+        EL.bloom_bud_r_full.style.opacity = fullOp.toFixed(3);
+    }
+
+    /* ---------------- butterfly ---------------- */
+    var PERCHES = [
+        { x: 1712, y: 300, rot: 14 },    /* top-right wood slats */
+        { x: 505,  y: 418, rot: -18 },   /* big left crimson rose */
+        { x: 1668, y: 585, rot: 10 },    /* bottom-right rose bud */
+        { x: 958,  y: 104, rot: 2 },     /* top brass fleuron */
+        { x: 168,  y: 392, rot: -32 }    /* left golden scroll */
+    ];
+    var ENTRIES = [
+        { x: -180, y: 150 }, { x: 2110, y: 110 }, { x: 2110, y: 880 }, { x: -180, y: 860 }, { x: 900, y: -240 }
+    ];
+    var bf = { state: "idle", t0: 0, perchIdx: -1, entryIdx: 0, P0: null, P1: null, P2: null, P3: null, dur: 0, nextT: 0, perchMs: 0, flutterT: 0, raf: 0 };
+    function bez(P0, P1, P2, P3, t) {
+        var u = 1 - t;
+        var x = u*u*u*P0.x + 3*u*u*t*P1.x + 3*u*t*t*P2.x + t*t*t*P3.x;
+        var y = u*u*u*P0.y + 3*u*u*t*P1.y + 3*u*t*t*P2.y + t*t*t*P3.y;
+        var dx = 3*u*u*(P1.x-P0.x) + 6*u*t*(P2.x-P1.x) + 3*t*t*(P3.x-P2.x);
+        var dy = 3*u*u*(P1.y-P0.y) + 6*u*t*(P2.y-P1.y) + 3*t*t*(P3.y-P2.y);
+        return { x: x, y: y, dx: dx, dy: dy };
+    }
+    function applyButterfly(x, y, rotDeg, sx) {
+        var el = EL.butterfly;
+        var dx = x - BFLY_BODY[0] - BOX.butterfly.x;
+        var dy = y - BFLY_BODY[1] - BOX.butterfly.y;
+        var tr = "translate(" + dx.toFixed(1) + "px," + dy.toFixed(1) + "px) rotate(" + rotDeg.toFixed(1) + "deg) scaleX(" + sx.toFixed(3) + ")";
+        el.style.webkitTransform = tr;
+        el.style.transform = tr;
+    }
+    function headingRot(dx, dy) {
+        var v = Math.atan2(dx, -dy) * 180 / Math.PI;   /* degrees clockwise from north */
+        return v - BFLY_REST_HEADING;
+    }
+    function curvedPath(from, to, lift) {
+        var cxm = (from.x + to.x) / 2, cym = (from.y + to.y) / 2;
+        var vx = to.x - from.x, vy = to.y - from.y;
+        var len = Math.sqrt(vx * vx + vy * vy) || 1;
+        var nx = -vy / len, ny = vx / len;
+        return {
+            P1: { x: from.x + vx * 0.30 + nx * lift, y: from.y + vy * 0.30 + ny * lift },
+            P2: { x: from.x + vx * 0.70 + nx * lift * 0.55, y: from.y + vy * 0.70 + ny * lift * 0.55 }
+        };
+    }
+    function triggerButterfly() {
+        if (bf.state !== "idle") return;
+        bf.perchIdx = (bf.perchIdx + 1) % PERCHES.length;
+        bf.entryIdx = (bf.entryIdx + 1 + Math.floor(Math.random() * 3)) % ENTRIES.length;
+        var tgt = PERCHES[bf.perchIdx];
+        var ent = ENTRIES[bf.entryIdx];
+        var lift = 150 + Math.random() * 130;
+        var cp = curvedPath(ent, tgt, lift);
+        bf.P0 = ent; bf.P1 = cp.P1; bf.P2 = cp.P2; bf.P3 = tgt;
+        bf.dur = 5600 + Math.random() * 1400;
+        bf.t0 = Date.now();
+        bf.state = "in";
+        bf.perchMs = 15000 + Math.floor(Math.random() * 9000);
+        EL.butterfly.style.opacity = "1";
+        if (!bf.raf) bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
+    }
+    function bfStep() {
+        bf.raf = 0;
+        var now = Date.now();
+        var el = EL.butterfly;
+        if (bf.state === "in") {
+            var t = (now - bf.t0) / bf.dur;
+            if (t >= 1) {
+                t = 1; bf.state = "perch"; bf.nextT = now + bf.perchMs; bf.flutterT = now + 2500 + Math.random() * 3000;
+                applyButterfly(bf.P3.x, bf.P3.y, bf.P3.rot, 1);
+            } else {
+                var te = t * t * (3 - 2 * t) * 0.35 + t * 0.65;
+                var p = bez(bf.P0, bf.P1, bf.P2, bf.P3, te);
+                var flap = 0.52 + 0.48 * Math.abs(Math.sin(now / 1000 * 13));
+                var rot = headingRot(p.dx, p.dy);
+                applyButterfly(p.x, p.y, rot, flap);
+            }
+        } else if (bf.state === "perch") {
+            /* occasional gentle flutter while perched */
+            var f = 1;
+            if (now > bf.flutterT) {
+                if (!bf.flutterEnd) { bf.flutterEnd = now + 950; }
+                if (now < bf.flutterEnd) {
+                    f = 0.6 + 0.4 * Math.abs(Math.sin(now / 1000 * 15));
+                    if (now > bf.flutterEnd - 20) { bf.flutterEnd = 0; bf.flutterT = now + 3500 + Math.random() * 4000; }
+                } else { bf.flutterEnd = 0; bf.flutterT = now + 3500 + Math.random() * 4000; }
+            }
+            applyButterfly(bf.P3.x, bf.P3.y, bf.P3.rot, f);
+            if (now >= bf.nextT) {
+                var cur = bf.P3;
+                var ex = ENTRIES[(bf.entryIdx + 2) % ENTRIES.length];
+                var cp = curvedPath(cur, ex, 120 + Math.random() * 120);
+                bf.P0 = cur; bf.P1 = cp.P1; bf.P2 = cp.P2; bf.P3 = ex;
+                bf.dur = 4600 + Math.random() * 1300;
+                bf.t0 = now; bf.state = "out";
+            }
+        } else if (bf.state === "out") {
+            var t2 = (now - bf.t0) / bf.dur;
+            if (t2 >= 1) {
+                bf.state = "idle"; el.style.opacity = "0"; return;
+            }
+            var te2 = t2 * t2 * (3 - 2 * t2) * 0.35 + t2 * 0.65;
+            var p2 = bez(bf.P0, bf.P1, bf.P2, bf.P3, te2);
+            var flap2 = 0.52 + 0.48 * Math.abs(Math.sin(now / 1000 * 14));
+            applyButterfly(p2.x, p2.y, headingRot(p2.dx, p2.dy), flap2);
+        } else {
             return;
         }
-        if (si !== lastTickSec) {
-            lastTickSec = si;
-            playTickSound((si % 2) === 0);   /* even second = tick, odd = tock */
-        }
+        bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
+    }
+    function maybeHalfHour() {
+        if (HOUR_FORCE >= 0) return;      /* preview hour: no automatic half-hour flight */
+        var d = tehranNow();
+        if (d.getUTCSeconds() !== 0) return;
+        if (d.getUTCMinutes() % 30 !== 0) return;
+        var key = d.getUTCFullYear() + "-" + d.getUTCMonth() + "-" + d.getUTCDate() + "-" + d.getUTCHours() + "-" + d.getUTCMinutes();
+        if (bf.lastHalfKey === key) return;
+        bf.lastHalfKey = key;
+        triggerButterfly();
     }
 
-    function unlockAudio() {
-        ensureAudio();
-        if (!audioUnlocked) primeAudio();
-        updateSoundHint();
+    /* remote OK / click / tap triggers a flight immediately */
+    if (document.addEventListener) {
+        document.addEventListener("keydown", function (ev) {
+            var k = ev.keyCode || ev.which;
+            if (k === 13 || k === 32 || k === 415) triggerButterfly();
+        }, false);
+        stage.addEventListener("click", function () { triggerButterfly(); }, false);
+        stage.addEventListener("touchstart", function () { triggerButterfly(); }, false);
     }
 
-    document.addEventListener("click", unlockAudio, false);
-    document.addEventListener("pointerdown", unlockAudio, false);
-    document.addEventListener("touchstart", unlockAudio, false);
-    document.addEventListener("keydown", function (e) {
-        var k = e.key || "";
-        if (k === "m" || k === "M" || e.keyCode === 77) {
-            soundOn = !soundOn;
-            updateSoundHint();
-        } else {
-            unlockAudio();
-        }
-    }, false);
-
-    /* ============================================================
-       BOOT
-       ============================================================ */
-    window.addEventListener("resize", function () {
-        resize();
-        if (CAPTURE) return;
-        if (bgReady) renderFrame((Date.now() - t0) / 1000, getTehranNow().getTime());
-    }, false);
-
-    resize();
-    buildGearTrain();
-
-    loadSprites();
-
-    function checkReady() {
-        if (bgReady && spritesReady && glowReady) {
-            window.__mantelReady = true;
-            if (CAPTURE) renderFrame(0, Date.now());
-        }
-    }
-
-    bgImg.onload = function () {
-        bgReady = true;
-        if (!CAPTURE) {
-            syncTime();
-            loop();
-        }
-        checkReady();
-    };
-    bgImg.onerror = function () {
-        window.__mantelReady = false;
-        if (CAPTURE) renderFrame(0, Date.now());
-    };
-    bgImg.src = "bg_mantel_ext_day.jpg";
-
-    bgNightImg.onload = function () {
-        bgNightReady = true;
-    };
-    bgNightImg.onerror = function () {
-        bgNightReady = false;
-    };
-    bgNightImg.src = "bg_mantel_ext_night.jpg";
-
-    glowImg.onload = function () {
-        glowReady = true;
-        checkReady();
-    };
-    glowImg.onerror = function () {
-        glowReady = true;   /* fail open: just no glow sprite */
-        checkReady();
-    };
-    glowImg.src = "candle_glow.png";
-
-    sparkBlueImg.src = "flame_blue.png";
-    emberDotImg.src = "ember_dot.png";
-
-    /* try to start audio right away; if the TV/OS blocks autoplay, the first
-       OK / click / key / touch unlocks the <audio> elements */
-    if (!CAPTURE) {
-        ensureAudio();
-        updateSoundHint();
-        window.setTimeout(function () { primeAudio(); updateSoundHint(); }, 350);
-        window.setTimeout(updateSoundHint, 1500);
-    }
-
-    /* capture / deterministic render API (used only for preview rendering) */
-    window.__mantel = {
-        frame: function (tSec, tehranPseudoMs) {
-            renderFrame(tSec, tehranPseudoMs);
-            return true;
-        },
-        png: function (tSec, tehranPseudoMs) {
-            renderFrame(tSec, tehranPseudoMs);
-            return canvas.toDataURL("image/png");
-        },
-        geometry: function () {
-            return {
-                W: DESIGN_W, H: DESIGN_H,
-                dial: [DIAL_CX, DIAL_CY, DIAL_R],
-                wick: [WICK_X, WICK_BASE_Y],
-                aperture: [AP_CX, AP_CY],
-                gearBox: [GX0, GY0, GW, GH],
-                gears: GEARS,
-                crown: CROWN
-            };
-        },
-        nightMixAt: function (tehranPseudoMs) {
-            return getNightMix(tehranPseudoMs);
-        },
-        state: function (tehranPseudoMs) {
-            return {
-                nightMix: getNightMix(tehranPseudoMs),
-                modeForce: MODE_FORCE,
-                hourForce: HOUR_FORCE,
-                soundOn: soundOn,
-                audioState: actx ? actx.state : "none",
-                audioUnlocked: audioUnlocked,
-                htmlOk: htmlOk,
-                sceneFit: SCENE_FIT,
-                dpr: dpr, scale: scale, ox: ox, oy: oy
-            };
-        }
-    };
-
-    /* fullscreen on click / OK button / double click / F key */
-    function goFullscreen() {
-        var el = document.documentElement;
-        var fn = el.requestFullscreen ||
-                 el.webkitRequestFullscreen ||
-                 el.msRequestFullscreen;
-        if (fn) {
-            try { fn.call(el); } catch (e) {}
-        }
-    }
-
-    document.addEventListener("click", goFullscreen, false);
-    document.addEventListener("dblclick", goFullscreen, false);
-    document.addEventListener("keydown", function (e) {
-        var k = e.key || e.keyCode;
-        if (k === "f" || k === "F" || k === "Enter" || k === 13 || k === "OK") {
-            goFullscreen();
-        }
-    }, false);
+    /* ---------------- start ---------------- */
+    tickSecond();
+    scheduleTick();
+    window.__roseReady = true;
+    if (DEMO_BFLY) { window.setTimeout(triggerButterfly, 600); }
+    window.__rose = { triggerButterfly: triggerButterfly, bloomValue: bloomValue, tehranNow: tehranNow, isSynced: function () { return timeSynced; } };
 }());
 </script>
 </body>
