@@ -999,6 +999,8 @@
         }
         if (actx.state === "suspended") {
             try { actx.resume(); } catch (e3) {}
+            window.setTimeout(updateSoundHint, 250);
+            window.setTimeout(updateSoundHint, 800);
         }
         return actx;
     }
