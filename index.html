@@ -1,61 +1,76 @@
-
 <!DOCTYPE html>
 <html lang="fa">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tehran Clock</title>
-
+<title>Tehran Mantel Clock</title>
 <style>
-@font-face {
-    font-family: "Pinar";
-    src: url("Pinar-Bold.ttf") format("truetype");
-    font-weight: 700;
-    font-style: normal;
-}
-
-* { box-sizing: border-box; }
-
-html, body {
-    margin: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: #000;
-}
-
-#background {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100vh;
-    object-fit: contain;
-    z-index: 0;
-}
-
-canvas {
-    position: fixed;
-    inset: 0;
-    display: block;
-    width: 100vw;
-    height: 100vh;
-    z-index: 1;
-    background: transparent;
-}
+    html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+    }
+    #stage {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100vh;
+        display: block;
+        background: #000;
+        cursor: default;
+    }
 </style>
 </head>
-
 <body>
-<img id="background" src="background.png" alt="">
-<canvas id="clock"></canvas>
+<canvas id="stage"></canvas>
 
 <script>
 (function () {
-    var canvas = document.getElementById("clock");
-    var ctx = canvas.getContext("2d");
-    var W = 0, H = 0, dpr = 1;
-    var DESIGN_W = 2048, DESIGN_H = 990;
+    "use strict";
 
+    /* ============================================================
+       DESIGN CANVAS 1920 x 1080 (locked to bg_mantel.jpg)
+       ============================================================ */
+    var DESIGN_W = 1920, DESIGN_H = 1080;
+
+    /* Measured pixel geometry on the 1920x1080 painting */
+    var DIAL_CX = 1310.0, DIAL_CY = 440.0, DIAL_R = 233.0;
+    var WICK_X = 369.0, WICK_BASE_Y = 590.0;
+    var WICK_TIP_X = 375.0, WICK_TIP_Y = 556.0;
+    var FLAME_H = 156.0, FLAME_W = 24.0;
+
+    /* ---- v3: lower escapement window (oval aperture under the dial) ---- */
+    var AP_CX = 1320.0, AP_CY = 779.5;        /* aperture centre */
+    var GX0 = 1188, GY0 = 694, GW = 264, GH = 170;   /* gear layer box */
+    var GEAR_SH_DX = 3.4, GEAR_SH_DY = 4.3;   /* cast-shadow world offset */
+    var GEAR_M = 4.4, GEAR_ADD = 1.0;         /* equal module so teeth mesh */
+    var GEAR_W0 = 12.5 * Math.PI / 180;       /* base speed: 12.5 deg/s, 8s loop = 5 teeth */
+    var GEAR_LEFT_C = [1252.0, 808.0];        /* left gear pivot (on bridge boss) */
+    var GEAR_PIN_C = [1362.0, 753.5];         /* pinion pivot (on right bridge boss) */
+    var GEAR_RIGHT_ANG = 78.0 * Math.PI / 180;
+    var GEAR_LIGHT_R = 150.0;                 /* candlelight gradient radius */
+    var BR_X0 = 1230, BR_Y0 = 730, BR_W = 156, BR_H = 104;  /* bridge sprite box */
+    var GEARS = [];
+
+    var canvas = document.getElementById("stage");
+    var ctx = canvas.getContext("2d");
+
+    var W = 0, H = 0, dpr = 1, scale = 1, ox = 0, oy = 0;
+    var bgImg = new Image();
+    var bgReady = false;
+    var lightMap = null;
+
+    var CAPTURE = /[?&]capture=1/.test(String(window.location.search || ""));
+    var raf = null;
+
+    /* ============================================================
+       IRAN OFFICIAL TIME (same logic as the original repo clock:
+       worldtime.timezone.io API + Asia/Tehran offset, then
+       local clock fallback with +03:30)
+       ============================================================ */
     var timeBase = Date.now();
     var syncBase = Date.now();
     var tehranOffset = 12600000;
@@ -74,7 +89,6 @@ canvas {
         if (syncTimer !== null) {
             clearTimeout(syncTimer);
         }
-
         syncTimer = setTimeout(syncTime, delay);
     }
 
@@ -157,9 +171,12 @@ canvas {
         }
     }
 
+    /* ============================================================
+       VIEW FIT
+       ============================================================ */
     function resize() {
-        W = window.innerWidth || 1280;
-        H = window.innerHeight || 720;
+        W = window.innerWidth || 1920;
+        H = window.innerHeight || 1080;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
 
         canvas.width = Math.round(W * dpr);
@@ -167,191 +184,729 @@ canvas {
         canvas.style.width = W + "px";
         canvas.style.height = H + "px";
 
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        scale = Math.min(W / DESIGN_W, H / DESIGN_H);
+        ox = (W - DESIGN_W * scale) / 2;
+        oy = (H - DESIGN_H * scale) / 2;
     }
 
-    function line(x1, y1, x2, y2, width, color) {
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.lineWidth = width;
-        ctx.strokeStyle = color;
-        ctx.lineCap = "round";
-        ctx.stroke();
+    function applyDesignTransform() {
+        ctx.setTransform(
+            dpr * scale, 0, 0, dpr * scale,
+            dpr * ox, dpr * oy
+        );
     }
 
-    function drawHands(now) {
-        var cx = 1024, cy = 495;
+    /* ============================================================
+       SMALL HELPERS
+       ============================================================ */
+    function clamp(v, a, b) {
+        return v < a ? a : (v > b ? b : v);
+    }
 
-        var sec = now.getUTCSeconds() +
-                  now.getUTCMilliseconds() / 1000;
+    var OMEGA = Math.PI / 4; /* 2*PI / 8s -> all flame motion loops every 8s */
 
-        var min = now.getUTCMinutes() + sec / 60;
-        var hour = (now.getUTCHours() % 12) + min / 60;
+    function flick(t) {
+        return (
+            0.46 * Math.sin(OMEGA * 4 * t + 0.4) +
+            0.30 * Math.sin(OMEGA * 7 * t + 1.9) +
+            0.24 * Math.sin(OMEGA * 11 * t + 0.7) +
+            0.19 * Math.sin(OMEGA * 17 * t + 2.4) +
+            0.13 * Math.sin(OMEGA * 23 * t + 1.1) +
+            0.10 * Math.sin(OMEGA * 31 * t + 0.2)
+        ) / 1.42;
+    }
 
-        function hand(value60, length, tail, width, color) {
-            var angle = value60 * Math.PI * 2 / 60 - Math.PI / 2;
+    function heightMod(t) {
+        return (
+            0.60 * Math.sin(OMEGA * 5 * t + 0.5) +
+            0.40 * Math.sin(OMEGA * 9 * t + 2.0) +
+            0.22 * Math.sin(OMEGA * 15 * t + 1.2)
+        ) / 1.22;
+    }
 
-            line(
-                cx - Math.cos(angle) * tail,
-                cy - Math.sin(angle) * tail,
-                cx + Math.cos(angle) * length,
-                cy + Math.sin(angle) * length,
-                width,
-                color
+    function swayX(t) {
+        return (
+            5.4 * Math.sin(OMEGA * 2 * t + 0.9) +
+            2.8 * Math.sin(OMEGA * 3 * t + 2.1) +
+            1.5 * Math.sin(OMEGA * 5 * t + 0.35) +
+            0.8 * Math.sin(OMEGA * 9 * t + 1.7)
+        );
+    }
+
+    /* ============================================================
+       WARM CANDLELIGHT MAP (pre-rendered once, flickered by alpha)
+       ============================================================ */
+    function radialInto(c, cx, cy, rx, ry, stops) {
+        c.save();
+        c.translate(cx, cy);
+        c.scale(1, ry / rx);
+        var g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+        for (var i = 0; i < stops.length; i++) {
+            g.addColorStop(stops[i][0], stops[i][1]);
+        }
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(0, 0, rx, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+    }
+
+    function buildLightMap() {
+        lightMap = document.createElement("canvas");
+        lightMap.width = DESIGN_W;
+        lightMap.height = DESIGN_H;
+        var c = lightMap.getContext("2d");
+        c.globalCompositeOperation = "lighter";
+
+        /* wide ambient warm halo around the flame */
+        radialInto(c, WICK_X, 520, 560, 470, [
+            [0.00, "rgba(255,152,62,0.22)"],
+            [0.24, "rgba(255,138,52,0.125)"],
+            [0.50, "rgba(255,122,42,0.055)"],
+            [0.78, "rgba(255,110,36,0.016)"],
+            [1.00, "rgba(255,105,30,0)"]
+        ]);
+
+        /* wax pool / candle top rim glow */
+        radialInto(c, 357, 586, 104, 38, [
+            [0.00, "rgba(255,222,150,0.46)"],
+            [0.45, "rgba(255,196,112,0.22)"],
+            [1.00, "rgba(255,170,86,0)"]
+        ]);
+
+        /* carved wax body: warm light spilling down from the top */
+        radialInto(c, 360, 606, 120, 190, [
+            [0.00, "rgba(255,198,120,0.31)"],
+            [0.42, "rgba(255,172,94,0.125)"],
+            [1.00, "rgba(255,160,80,0)"]
+        ]);
+
+        /* hammered copper cup + its bright rim */
+        radialInto(c, 368, 826, 158, 104, [
+            [0.00, "rgba(255,210,138,0.40)"],
+            [0.42, "rgba(255,180,100,0.20)"],
+            [1.00, "rgba(255,155,76,0)"]
+        ]);
+
+        /* copper drip tray */
+        radialInto(c, 362, 908, 248, 66, [
+            [0.00, "rgba(255,196,118,0.35)"],
+            [0.48, "rgba(255,165,86,0.16)"],
+            [1.00, "rgba(255,150,74,0)"]
+        ]);
+
+        /* glossy table reflection pool in front of the holder */
+        radialInto(c, 344, 1014, 380, 108, [
+            [0.00, "rgba(255,168,84,0.33)"],
+            [0.45, "rgba(255,146,66,0.145)"],
+            [1.00, "rgba(255,130,54,0)"]
+        ]);
+
+        /* spill onto the pine sprigs, berries and blossom */
+        radialInto(c, 520, 650, 250, 190, [
+            [0.00, "rgba(255,176,92,0.16)"],
+            [0.5, "rgba(255,160,78,0.065)"],
+            [1.00, "rgba(255,150,70,0)"]
+        ]);
+
+        /* faint warm bounce on the window pane and sill behind */
+        radialInto(c, WICK_X, 470, 190, 150, [
+            [0.00, "rgba(255,160,74,0.13)"],
+            [0.55, "rgba(255,145,62,0.045)"],
+            [1.00, "rgba(255,140,58,0)"]
+        ]);
+
+        /* copper handle swirl at left */
+        radialInto(c, 210, 800, 150, 120, [
+            [0.00, "rgba(255,150,70,0.13)"],
+            [1.00, "rgba(255,140,60,0)"]
+        ]);
+    }
+
+    /* ============================================================
+       PAINTERLY ANTIQUE-BRASS CLOCK HANDS (baked sprites)
+       the PNG sprites are exported by render_mantel_preview.py
+       (same pixels as the preview renderer), composited on an
+       offscreen layer with a world-frame down-right cast shadow,
+       a sculpted dome boss, and candle-flicker brass lighting.
+       ============================================================ */
+    var HAND_BOX = 332;                 /* half-size of the hand layer (design px) */
+    var HAND_LAYER_SIZE = 664;
+    var SHADOW_DX = 4.6, SHADOW_DY = 6.0;
+    var HAND_LIGHT_U = [-1.0, -0.30, 0.15, 1.0];
+    var HAND_LIGHT_RGB = [[40, 20, 7], [96, 54, 22], [255, 196, 120], [255, 204, 132]];
+    var HAND_LIGHT_A = [0.24, 0.07, 0.03, 0.20];
+    var HAND_LDX = WICK_X - DIAL_CX;
+    var HAND_LDY = 572.0 - DIAL_CY;
+    var HAND_LDL = Math.sqrt(HAND_LDX * HAND_LDX + HAND_LDY * HAND_LDY);
+    var HAND_LIGHT_DIR_X = HAND_LDX / HAND_LDL;   /* toward the candle (left) */
+    var HAND_LIGHT_DIR_Y = HAND_LDY / HAND_LDL;
+
+    var SPRITES = {
+        hour: "hands_hour.png", minute: "hands_minute.png", second: "hands_second.png",
+        shadowHour: "shadow_hour.png", shadowMinute: "shadow_minute.png",
+        shadowSecond: "shadow_second.png", boss: "boss.png",
+        gear_left: "gear_left.png", gear_top: "gear_top.png",
+        gear_pinion: "gear_pinion.png", gear_right: "gear_right.png",
+        gear_left_sh: "gear_left_sh.png", gear_top_sh: "gear_top_sh.png",
+        gear_pinion_sh: "gear_pinion_sh.png", gear_right_sh: "gear_right_sh.png",
+        bridge: "bridge_front.png", cavityMask: "cavity_mask.png"
+    };
+    var sprites = {};
+    var spritesLoaded = 0, spritesTotal = 0, spritesReady = false;
+
+    var handLayer = document.createElement("canvas");
+    handLayer.width = HAND_LAYER_SIZE;
+    handLayer.height = HAND_LAYER_SIZE;
+    var hctx = handLayer.getContext("2d");
+
+    function loadSprites() {
+        for (var key in SPRITES) {
+            if (!SPRITES.hasOwnProperty(key)) continue;
+            spritesTotal++;
+            (function (k) {
+                var im = new Image();
+                im.onload = function () {
+                    sprites[k] = im;
+                    spritesLoaded++;
+                    if (spritesLoaded >= spritesTotal) {
+                        spritesReady = true;
+                        checkReady();
+                    }
+                };
+                im.onerror = function () {
+                    spritesLoaded++;
+                    if (spritesLoaded >= spritesTotal) {
+                        spritesReady = true;
+                        checkReady();
+                    }
+                };
+                im.src = SPRITES[k];
+            }(key));
+        }
+    }
+
+    function drawHands(tehranPseudoMs, fl) {
+        var d = new Date(tehranPseudoMs);
+        var ms = d.getUTCMilliseconds();
+        var s = d.getUTCSeconds() + ms / 1000;
+        var m = d.getUTCMinutes() + s / 60;
+        var h = (d.getUTCHours() % 12) + m / 60;
+
+        var aHour = h / 12 * Math.PI * 2;
+        var aMin = m / 60 * Math.PI * 2;
+        var aSec = s / 60 * Math.PI * 2;
+
+        if (!spritesReady) return;
+
+        var LX = DIAL_CX - HAND_BOX, LY = DIAL_CY - HAND_BOX;
+        var ccx = DIAL_CX - LX, ccy = DIAL_CY - LY;
+
+        hctx.setTransform(1, 0, 0, 1, 0, 0);
+        hctx.globalAlpha = 1;
+        hctx.globalCompositeOperation = "source-over";
+        hctx.clearRect(0, 0, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
+
+        var hands = [
+            [sprites.hour, sprites.shadowHour, aHour],
+            [sprites.minute, sprites.shadowMinute, aMin],
+            [sprites.second, sprites.shadowSecond, aSec]
+        ];
+        for (var i = 0; i < hands.length; i++) {
+            var body = hands[i][0], sh = hands[i][1], ang = hands[i][2];
+            if (sh) {
+                hctx.save();
+                hctx.translate(ccx + SHADOW_DX, ccy + SHADOW_DY);
+                hctx.rotate(ang);
+                hctx.drawImage(sh, -310, -310, 620, 620);
+                hctx.restore();
+            }
+            if (body) {
+                hctx.save();
+                hctx.translate(ccx, ccy);
+                hctx.rotate(ang);
+                hctx.drawImage(body, -310, -310, 620, 620);
+                hctx.restore();
+            }
+        }
+        /* sculpted antique-brass dome boss */
+        if (sprites.boss) {
+            hctx.drawImage(sprites.boss, ccx - 50, ccy - 50, 100, 100);
+        }
+
+        /* world-frame candlelight on the brass (warmer toward the flame) + live flicker */
+        var fs = 0.95 + 0.24 * fl;
+        var g = hctx.createLinearGradient(
+            ccx - DIAL_R * HAND_LIGHT_DIR_X, ccy - DIAL_R * HAND_LIGHT_DIR_Y,
+            ccx + DIAL_R * HAND_LIGHT_DIR_X, ccy + DIAL_R * HAND_LIGHT_DIR_Y
+        );
+        for (var k = 0; k < 4; k++) {
+            var a = HAND_LIGHT_A[k] * fs;
+            if (a < 0) a = 0;
+            if (a > 0.9) a = 0.9;
+            g.addColorStop(
+                (HAND_LIGHT_U[k] + 1) / 2,
+                "rgba(" + HAND_LIGHT_RGB[k][0] + "," + HAND_LIGHT_RGB[k][1] + "," +
+                HAND_LIGHT_RGB[k][2] + "," + a.toFixed(3) + ")"
             );
         }
+        hctx.globalCompositeOperation = "source-atop";
+        hctx.fillStyle = g;
+        hctx.fillRect(0, 0, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
+        hctx.globalCompositeOperation = "source-over";
 
-        hand(hour * 5, 160, 14, 25, "#f5f5f5");
-        hand(min, 275, 14, 19, "#f5f5f5");
-        hand(sec, 405, 60, 4, "#55aaff");
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, 17, 0, Math.PI * 2);
-        ctx.fillStyle = "#55aaff";
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-        ctx.fillStyle = "#111";
-        ctx.fill();
+        ctx.drawImage(handLayer, LX, LY, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
     }
 
-    function gregorianToJalali(gy, gm, gd) {
-        var gdm = [
-            0, 31, 59, 90, 120, 151,
-            181, 212, 243, 273, 304, 334
-        ];
-
-        var jy = gy > 1600 ? 979 : 0;
-        gy -= gy > 1600 ? 1600 : 621;
-
-        var gy2 = gm > 2 ? gy + 1 : gy;
-
-        var days =
-            365 * gy +
-            Math.floor((gy2 + 3) / 4) -
-            Math.floor((gy2 + 99) / 100) +
-            Math.floor((gy2 + 399) / 400) -
-            80 + gd + gdm[gm - 1];
-
-        jy += 33 * Math.floor(days / 12053);
-        days %= 12053;
-
-        jy += 4 * Math.floor(days / 1461);
-        days %= 1461;
-
-        if (days > 365) {
-            jy += Math.floor((days - 1) / 365);
-            days = (days - 1) % 365;
-        }
-
-        var jm, jd;
-
-        if (days < 186) {
-            jm = 1 + Math.floor(days / 31);
-            jd = 1 + (days % 31);
-        } else {
-            jm = 7 + Math.floor((days - 186) / 30);
-            jd = 1 + ((days - 186) % 30);
-        }
-
-        return {
-            year: jy,
-            month: jm,
-            day: jd
-        };
+    /* ============================================================
+       v3: ANIMATED ANTIQUE-BRASS GEAR TRAIN (behind the bridge bar)
+       chain: left <-> top <-> pinion <-> right  (strictly alternating)
+       equal module -> physically consistent ratios  wi/zi = -wj/zj
+       teeth interleave (phase pi offset), loop is periodic over 8 s
+       ============================================================ */
+    function gearPitch(z) {
+        return GEAR_M * z / 2.0;
     }
 
-    function drawCenterInfo(now) {
-        var days = [
-            "sun", "mon", "tue", "wed",
-            "thu", "fri", "sat"
+    function circleInter(a, ra, b, rb) {
+        var dx = b[0] - a[0], dy = b[1] - a[1];
+        var d = Math.sqrt(dx * dx + dy * dy);
+        var xa = (ra * ra + d * d - rb * rb) / (2.0 * d);
+        var h = Math.sqrt(Math.max(ra * ra - xa * xa, 0.0));
+        var ux = dx / d, uy = dy / d;
+        var p1 = [a[0] + xa * ux - h * uy, a[1] + xa * uy + h * ux];
+        var p2 = [a[0] + xa * ux + h * uy, a[1] + xa * uy - h * ux];
+        return (p1[1] < p2[1]) ? p1 : p2;
+    }
+
+    function buildGearTrain() {
+        var zl = 18, zt = 18, zp = 12, zr = 18;
+        var rpl = gearPitch(zl), rpt = gearPitch(zt);
+        var rpp = gearPitch(zp), rpr = gearPitch(zr);
+
+        var topC = circleInter(GEAR_LEFT_C, rpl + rpt, GEAR_PIN_C, rpp + rpt);
+        var rightC = [
+            GEAR_PIN_C[0] + (rpp + rpr) * Math.cos(GEAR_RIGHT_ANG),
+            GEAR_PIN_C[1] + (rpp + rpr) * Math.sin(GEAR_RIGHT_ANG)
         ];
 
-        var months = [
-            "فروردین", "اردیبهشت", "خرداد",
-            "تیر", "مرداد", "شهریور",
-            "مهر", "آبان", "آذر",
-            "دی", "بهمن", "اسفند"
+        /* w_left cw -> w_top ccw -> w_pinion cw (faster) -> w_right ccw */
+        var w1 = GEAR_W0;
+        var w2 = -w1 * zl / zt;
+        var w4 = -w2 * zt / zp;
+        var w3 = -w4 * zp / zr;
+
+        /* tooth phases: neighbouring gear has a gap where this one has a tooth */
+        var d1 = 0.0;
+        var phi12 = Math.atan2(topC[1] - GEAR_LEFT_C[1], topC[0] - GEAR_LEFT_C[0]);
+        var d2 = (zl / zt) * (phi12 - d1) + phi12 + Math.PI - Math.PI / zt;
+        var phi24 = Math.atan2(GEAR_PIN_C[1] - topC[1], GEAR_PIN_C[0] - topC[0]);
+        var d4 = (zt / zp) * (phi24 - d2) + phi24 + Math.PI - Math.PI / zp;
+        var phi43 = Math.atan2(rightC[1] - GEAR_PIN_C[1], rightC[0] - GEAR_PIN_C[0]);
+        var d3 = (zp / zr) * (phi43 - d4) + phi43 + Math.PI - Math.PI / zr;
+
+        function mk(name, c, z, rp, w, d) {
+            return {
+                name: name, c: c, z: z, rp: rp,
+                rOut: rp + GEAR_ADD * GEAR_M,
+                box: 2 * Math.ceil(rp + GEAR_ADD * GEAR_M + 6.5),
+                w: w, d: d
+            };
+        }
+        GEARS = [
+            mk("left", GEAR_LEFT_C, zl, rpl, w1, d1),
+            mk("top", topC, zt, rpt, w2, d2),
+            mk("pinion", GEAR_PIN_C, zp, rpp, w4, d4),
+            mk("right", rightC, zr, rpr, w3, d3)
         ];
+    }
 
-        var h = now.getUTCHours();
-        var m = now.getUTCMinutes();
-        var suffix = h >= 12 ? "PM" : "AM";
-        var displayH = h % 12 || 12;
-        var mm = m < 10 ? "0" + m : "" + m;
+    var gearLayer = document.createElement("canvas");
+    gearLayer.width = GW;
+    gearLayer.height = GH;
+    var gctx = gearLayer.getContext("2d");
 
-        var jalali = gregorianToJalali(
-            now.getUTCFullYear(),
-            now.getUTCMonth() + 1,
-            now.getUTCDate()
+    function drawGears(tSec, fl) {
+        if (!spritesReady) return;
+
+        gctx.setTransform(1, 0, 0, 1, 0, 0);
+        gctx.globalAlpha = 1;
+        gctx.globalCompositeOperation = "source-over";
+        gctx.clearRect(0, 0, GW, GH);
+
+        var i, g, box;
+
+        /* 1 — soft cast shadows on the recessed cavity */
+        for (i = 0; i < GEARS.length; i++) {
+            g = GEARS[i];
+            box = g.box;
+            gctx.save();
+            gctx.translate(g.c[0] + GEAR_SH_DX - GX0, g.c[1] + GEAR_SH_DY - GY0);
+            gctx.rotate(g.d + g.w * tSec);
+            gctx.drawImage(sprites["gear_" + g.name + "_sh"], -box / 2, -box / 2, box, box);
+            gctx.restore();
+        }
+
+        /* 2 — the brass gears (all in one plane, teeth interlocking) */
+        for (i = 0; i < GEARS.length; i++) {
+            g = GEARS[i];
+            box = g.box;
+            gctx.save();
+            gctx.translate(g.c[0] - GX0, g.c[1] - GY0);
+            gctx.rotate(g.d + g.w * tSec);
+            gctx.drawImage(sprites["gear_" + g.name], -box / 2, -box / 2, box, box);
+            gctx.restore();
+        }
+
+        /* 3 — clip to the hand-painted oval aperture (alpha mask) */
+        if (sprites.cavityMask) {
+            gctx.globalCompositeOperation = "destination-in";
+            gctx.drawImage(sprites.cavityMask, 0, 0, GW, GH);
+            gctx.globalCompositeOperation = "source-over";
+        }
+
+        /* 4 — world-frame candlelight on the brass + live flicker */
+        var fs = 0.95 + 0.24 * fl;
+        var lg = gctx.createLinearGradient(
+            AP_CX - GEAR_LIGHT_R * HAND_LIGHT_DIR_X - GX0,
+            AP_CY - GEAR_LIGHT_R * HAND_LIGHT_DIR_Y - GY0,
+            AP_CX + GEAR_LIGHT_R * HAND_LIGHT_DIR_X - GX0,
+            AP_CY + GEAR_LIGHT_R * HAND_LIGHT_DIR_Y - GY0
         );
+        for (var k = 0; k < 4; k++) {
+            var la = HAND_LIGHT_A[k] * fs;
+            if (la < 0) la = 0;
+            if (la > 0.9) la = 0.9;
+            lg.addColorStop(
+                (HAND_LIGHT_U[k] + 1) / 2,
+                "rgba(" + HAND_LIGHT_RGB[k][0] + "," + HAND_LIGHT_RGB[k][1] + "," +
+                HAND_LIGHT_RGB[k][2] + "," + la.toFixed(3) + ")"
+            );
+        }
+        gctx.globalCompositeOperation = "source-atop";
+        gctx.fillStyle = lg;
+        gctx.fillRect(0, 0, GW, GH);
+        gctx.globalCompositeOperation = "source-over";
 
-        var dateText = jalali.day + " " + months[jalali.month - 1];
-        var weekday = days[now.getUTCDay()];
-
-        ctx.textBaseline = "middle";
-        ctx.textAlign = "left";
-
-        /* Digital clock — Pinar Bold */
-        ctx.font = '700 43px "Pinar", Arial, sans-serif';
-        ctx.fillStyle = "#f2f2f2";
-        ctx.fillText(displayH + ":" + mm + suffix, 610, 495);
-
-        /* Weekday — blue, Pinar Bold */
-        ctx.font = '700 34px "Pinar", Arial, sans-serif';
-        ctx.fillStyle = "#55aaff";
-        ctx.fillText(weekday, 1210, 495);
-
-        /* Persian date — white, with spacing */
-        ctx.font = '700 36px "Pinar", Tahoma, sans-serif';
-        ctx.fillStyle = "#f2f2f2";
-        ctx.fillText(dateText, 1310, 495);
+        /* 5 — composite the gear layer, then the original bridge bar on top */
+        ctx.drawImage(gearLayer, GX0, GY0, GW, GH);
+        if (sprites.bridge) {
+            ctx.drawImage(sprites.bridge, BR_X0, BR_Y0, BR_W, BR_H);
+        }
     }
 
-    function render() {
-        ctx.clearRect(0, 0, W, H);
+    /* ============================================================
+       LIVING CANDLE FLAME
+       ============================================================ */
+    function flamePath(c, cx, baseY, fh, halfW, sway, t, k) {
+        var N = 22, i, s, p, hw, dx, y;
+        var R = [], L = [];
+        for (i = 0; i <= N; i++) {
+            s = i / N;
+            p = Math.pow(s, 0.52) * Math.pow(1 - s, 1.05);
+            hw = halfW * k * (p / 0.3711);
+            if (i === 0) hw = halfW * k * 0.11;
+            dx = sway * k * Math.pow(s, 1.7) +
+                 k * 2.4 * Math.pow(s, 1.5) *
+                 Math.sin(Math.PI * (1.6 * t + s * 2.2));
+            y = baseY - fh * k * s;
+            R.push([cx + dx + hw, y]);
+            L.push([cx + dx - hw, y]);
+        }
 
-        var scale = Math.min(W / DESIGN_W, H / DESIGN_H);
-        var ox = (W - DESIGN_W * scale) / 2;
-        var oy = (H - DESIGN_H * scale) / 2;
+        c.beginPath();
+        c.moveTo(L[0][0], L[0][1]);
+        for (i = 1; i < N; i++) {
+            var mx = (L[i][0] + L[i + 1][0]) / 2;
+            var my = (L[i][1] + L[i + 1][1]) / 2;
+            c.quadraticCurveTo(L[i][0], L[i][1], mx, my);
+        }
+        c.quadraticCurveTo(L[N][0], L[N][1], L[N][0], L[N][1]);
+        for (i = N - 1; i >= 1; i--) {
+            var mx2 = (R[i][0] + R[i - 1][0]) / 2;
+            var my2 = (R[i][1] + R[i - 1][1]) / 2;
+            c.quadraticCurveTo(R[i][0], R[i][1], mx2, my2);
+        }
+        c.quadraticCurveTo(R[0][0], R[0][1], L[0][0], L[0][1]);
+        c.closePath();
+    }
+
+    function drawFlame(t, fl) {
+        var fh = FLAME_H * (1 + 0.055 * heightMod(t));
+        var halfW = FLAME_W * (1 + 0.030 * Math.sin(OMEGA * 6 * t + 1.1));
+        var sway = swayX(t);
+        var cx = WICK_X + 0.6 * Math.sin(OMEGA * 4 * t + 0.9);
+        var baseY = WICK_BASE_Y - 1.0;
+        var br = 1 + 0.11 * fl; /* brightness breathing */
 
         ctx.save();
-        ctx.translate(ox, oy);
-        ctx.scale(scale, scale);
+        ctx.globalCompositeOperation = "lighter";
 
-        var now = getTehranNow();
+        /* 1 — soft outer halo */
+        var hx = cx + sway * 0.35;
+        var hy = baseY - fh * 0.42;
+        var hr = fh * 1.72;
+        var gHalo = ctx.createRadialGradient(hx, hy, 2, hx, hy, hr);
+        gHalo.addColorStop(0.00, "rgba(255,148,54," + (0.34 * br).toFixed(3) + ")");
+        gHalo.addColorStop(0.22, "rgba(255,128,40," + (0.17 * br).toFixed(3) + ")");
+        gHalo.addColorStop(0.48, "rgba(255,104,26," + (0.065 * br).toFixed(3) + ")");
+        gHalo.addColorStop(0.75, "rgba(255,86,16," + (0.022 * br).toFixed(3) + ")");
+        gHalo.addColorStop(1.00, "rgba(255,80,10,0)");
+        ctx.fillStyle = gHalo;
+        ctx.beginPath();
+        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+        ctx.fill();
 
-        drawHands(now);
-        drawCenterInfo(now);
+        /* 2 — blue-violet combustion base hugging the wick */
+        ctx.save();
+        ctx.translate(cx, baseY - fh * 0.07);
+        ctx.scale(1, 0.42);
+        var bw = halfW * 0.95;
+        var gBlue = ctx.createRadialGradient(0, 0, 1, 0, 0, bw);
+        gBlue.addColorStop(0.00, "rgba(120,160,255," + (0.62 * br).toFixed(3) + ")");
+        gBlue.addColorStop(0.45, "rgba(86,96,235," + (0.34 * br).toFixed(3) + ")");
+        gBlue.addColorStop(0.78, "rgba(96,58,200,0.10)");
+        gBlue.addColorStop(1.00, "rgba(90,40,180,0)");
+        ctx.fillStyle = gBlue;
+        ctx.beginPath();
+        ctx.arc(0, 0, bw, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        /* 3 — outer golden plume (two soft passes) */
+        var gOut = ctx.createLinearGradient(0, baseY, 0, baseY - fh);
+        gOut.addColorStop(0.00, "rgba(255,104,20," + (0.34 * br).toFixed(3) + ")");
+        gOut.addColorStop(0.20, "rgba(255,146,42," + (0.50 * br).toFixed(3) + ")");
+        gOut.addColorStop(0.50, "rgba(255,178,64," + (0.52 * br).toFixed(3) + ")");
+        gOut.addColorStop(0.76, "rgba(255,150,40," + (0.38 * br).toFixed(3) + ")");
+        gOut.addColorStop(0.92, "rgba(255,112,24," + (0.17 * br).toFixed(3) + ")");
+        gOut.addColorStop(1.00, "rgba(255,100,18,0)");
+
+        ctx.fillStyle = gOut;
+        flamePath(ctx, cx, baseY, fh, halfW, sway, t, 1.13);
+        ctx.fill();
+        ctx.fillStyle = gOut;
+        ctx.globalAlpha = 0.85;
+        flamePath(ctx, cx, baseY, fh, halfW, sway, t, 1.00);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        /* 4 — luminous amber-white body */
+        var gBody = ctx.createLinearGradient(0, baseY, 0, baseY - fh * 0.74);
+        gBody.addColorStop(0.00, "rgba(255,198,92," + (0.46 * br).toFixed(3) + ")");
+        gBody.addColorStop(0.28, "rgba(255,220,128," + (0.62 * br).toFixed(3) + ")");
+        gBody.addColorStop(0.62, "rgba(255,228,160," + (0.55 * br).toFixed(3) + ")");
+        gBody.addColorStop(0.88, "rgba(255,200,100," + (0.24 * br).toFixed(3) + ")");
+        gBody.addColorStop(1.00, "rgba(255,184,80,0)");
+        ctx.fillStyle = gBody;
+        flamePath(ctx, cx, baseY, fh * 0.76, halfW, sway, t, 0.74);
+        ctx.fill();
+
+        /* 5 — hot white-yellow inner tongue */
+        var gCore = ctx.createLinearGradient(0, baseY, 0, baseY - fh * 0.50);
+        gCore.addColorStop(0.00, "rgba(255,240,196," + (0.46 * br).toFixed(3) + ")");
+        gCore.addColorStop(0.35, "rgba(255,248,220," + (0.74 * br).toFixed(3) + ")");
+        gCore.addColorStop(0.70, "rgba(255,240,188," + (0.54 * br).toFixed(3) + ")");
+        gCore.addColorStop(1.00, "rgba(255,220,120,0)");
+        ctx.fillStyle = gCore;
+        flamePath(ctx, cx, baseY, fh * 0.52, halfW, sway, t, 0.46);
+        ctx.fill();
+
+        /* 6 — incandescent center */
+        var gHot = ctx.createLinearGradient(0, baseY, 0, baseY - fh * 0.30);
+        gHot.addColorStop(0.00, "rgba(255,252,232,0.0)");
+        gHot.addColorStop(0.25, "rgba(255,253,240," + (0.72 * br).toFixed(3) + ")");
+        gHot.addColorStop(0.62, "rgba(255,250,222," + (0.46 * br).toFixed(3) + ")");
+        gHot.addColorStop(1.00, "rgba(255,238,170,0)");
+        ctx.fillStyle = gHot;
+        flamePath(ctx, cx, baseY, fh * 0.34, halfW, sway, t, 0.26);
+        ctx.fill();
+
+        /* 7 — rising ember motes */
+        for (var mi = 0; mi < 7; mi++) {
+            var per = 8 / [3, 2, 4, 3, 5, 3, 4][mi];
+            var u = ((t / per) + mi * 0.37) % 1;
+            if (u < 0) u += 1;
+            var ey = baseY - fh * (0.72 + 0.78 * u);
+            var ex = cx + sway * (0.8 + 0.9 * u) +
+                     9 * Math.sin(u * 6.5 + mi * 1.9) * (0.35 + u);
+            var ea = Math.sin(Math.PI * Math.min(1, u * 1.12)) *
+                     0.42 * br * (0.55 + 0.45 * Math.sin(OMEGA * 7 * t + mi));
+            var er = 1.6 + 1.9 * u;
+            var gE = ctx.createRadialGradient(ex, ey, 0, ex, ey, er * 2.6);
+            gE.addColorStop(0.00, "rgba(255,226,150," + ea.toFixed(3) + ")");
+            gE.addColorStop(0.45, "rgba(255,170,70," + (ea * 0.45).toFixed(3) + ")");
+            gE.addColorStop(1.00, "rgba(255,140,40,0)");
+            ctx.fillStyle = gE;
+            ctx.beginPath();
+            ctx.arc(ex, ey, er * 2.6, 0, Math.PI * 2);
+            ctx.fill();
+        }
 
         ctx.restore();
 
-        var raf = window.requestAnimationFrame ||
-                  window.webkitRequestAnimationFrame;
+        /* 8 — charred wick silhouette inside the flame + glowing ember tip */
+        ctx.save();
+        ctx.globalCompositeOperation = "source-over";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(368.2, 590.5);
+        ctx.quadraticCurveTo(369.6, 574.0, 372.4, 562.5);
+        ctx.quadraticCurveTo(373.8, 559.0, 375.0, 556.4);
+        ctx.lineWidth = 3.8;
+        ctx.strokeStyle = "rgba(26,14,7,0.80)";
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(369.0, 588.0);
+        ctx.quadraticCurveTo(370.2, 573.0, 373.0, 560.0);
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "rgba(70,30,10,0.50)";
+        ctx.stroke();
+        ctx.restore();
 
-        if (raf) raf(render);
-        else window.setTimeout(render, 33);
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        var gWt = ctx.createRadialGradient(374.4, 559.6, 0.4, 374.4, 559.6, 7.5);
+        gWt.addColorStop(0.00, "rgba(255,214,120," + (0.55 * br).toFixed(3) + ")");
+        gWt.addColorStop(0.45, "rgba(255,140,50," + (0.26 * br).toFixed(3) + ")");
+        gWt.addColorStop(1.00, "rgba(255,100,30,0)");
+        ctx.fillStyle = gWt;
+        ctx.beginPath();
+        ctx.arc(374.4, 559.6, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
     }
 
-    window.addEventListener("resize", resize, false);
+    /* ============================================================
+       FRAME RENDER
+       ============================================================ */
+    function renderFrame(tSec, tehranPseudoMs) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        applyDesignTransform();
+
+        if (bgReady) {
+            ctx.drawImage(bgImg, 0, 0, DESIGN_W, DESIGN_H);
+
+            var fl = flick(tSec);
+
+            /* synchronized warm flickering light across wax, copper & table */
+            ctx.globalCompositeOperation = "screen";
+            ctx.globalAlpha = clamp(0.82 + 0.26 * fl, 0.52, 1.06);
+            ctx.drawImage(lightMap, 0, 0, DESIGN_W, DESIGN_H);
+            ctx.globalAlpha = 1;
+            ctx.globalCompositeOperation = "source-over";
+
+            /* living flame */
+            drawFlame(tSec, fl);
+
+            /* animated brass gear train behind the bridge bar */
+            if (spritesReady) {
+                drawGears(tSec, fl);
+            }
+
+            /* live official-time hands */
+            if (spritesReady) {
+                drawHands(tehranPseudoMs, fl);
+            }
+        }
+
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+
+    var t0 = Date.now();
+
+    function loop() {
+        var tSec = (Date.now() - t0) / 1000;
+        renderFrame(tSec, getTehranNow().getTime());
+        raf = window.requestAnimationFrame ||
+              window.webkitRequestAnimationFrame;
+        if (raf) {
+            raf(loop);
+        } else {
+            window.setTimeout(loop, 33);
+        }
+    }
+
+    /* ============================================================
+       BOOT
+       ============================================================ */
+    window.addEventListener("resize", function () {
+        resize();
+        if (CAPTURE) return;
+        if (bgReady) renderFrame((Date.now() - t0) / 1000, getTehranNow().getTime());
+    }, false);
 
     resize();
-    syncTime();
-    render();
+    buildLightMap();
+    buildGearTrain();
 
-    document.addEventListener("dblclick", function () {
+    loadSprites();
+
+    function checkReady() {
+        if (bgReady && spritesReady) {
+            window.__mantelReady = true;
+            if (CAPTURE) renderFrame(0, Date.now());
+        }
+    }
+
+    bgImg.onload = function () {
+        bgReady = true;
+        if (!CAPTURE) {
+            syncTime();
+            loop();
+        }
+        checkReady();
+    };
+    bgImg.onerror = function () {
+        window.__mantelReady = false;
+        if (CAPTURE) renderFrame(0, Date.now());
+    };
+    bgImg.src = "bg_mantel.jpg";
+
+    /* capture / deterministic render API (used only for preview rendering) */
+    window.__mantel = {
+        frame: function (tSec, tehranPseudoMs) {
+            renderFrame(tSec, tehranPseudoMs);
+            return true;
+        },
+        png: function (tSec, tehranPseudoMs) {
+            renderFrame(tSec, tehranPseudoMs);
+            return canvas.toDataURL("image/png");
+        },
+        geometry: function () {
+            return {
+                W: DESIGN_W, H: DESIGN_H,
+                dial: [DIAL_CX, DIAL_CY, DIAL_R],
+                wick: [WICK_X, WICK_BASE_Y],
+                aperture: [AP_CX, AP_CY],
+                gearBox: [GX0, GY0, GW, GH],
+                gears: GEARS
+            };
+        }
+    };
+
+    /* fullscreen on click / OK button / double click / F key */
+    function goFullscreen() {
         var el = document.documentElement;
-
         var fn = el.requestFullscreen ||
                  el.webkitRequestFullscreen ||
                  el.msRequestFullscreen;
-
         if (fn) {
-            try {
-                fn.call(el);
-            } catch (e) {}
+            try { fn.call(el); } catch (e) {}
+        }
+    }
+
+    document.addEventListener("click", goFullscreen, false);
+    document.addEventListener("dblclick", goFullscreen, false);
+    document.addEventListener("keydown", function (e) {
+        var k = e.key || e.keyCode;
+        if (k === "f" || k === "F" || k === "Enter" || k === 13 || k === "OK") {
+            goFullscreen();
         }
     }, false);
 }());
