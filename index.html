@@ -44,6 +44,8 @@
 <body>
 <canvas id="stage"></canvas>
 <div id="sndhint">&#9834;</div>
+<audio id="tickAudio" preload="auto" src="tick.mp3"></audio>
+<audio id="tockAudio" preload="auto" src="tock.mp3"></audio>
 
 <script>
 (function () {
@@ -60,10 +62,10 @@
     var WICK_TIP_X = 375.0, WICK_TIP_Y = 556.0;
     var FLAME_H = 156.0, FLAME_W = 24.0;
 
-    /* ---- v5: scene fit (breathing room above the crown gears on TV overscan) ---- */
-    var SCENE_FIT = 0.91;          /* scene drawn at 91% inside the 1920x1080 design frame */
-    var SCENE_BOT_GAP = 14.0;      /* design px gap below the scene (anchored to bottom) */
-    var BG_PAD = 104;              /* blurred edge extension baked around the backdrops */
+    /* ---- v6: scene fit (breathing room above the crown gears on TV overscan) ---- */
+    var SCENE_FIT = 0.94;          /* scene drawn at 94% inside the 1920x1080 design frame */
+    var SCENE_BOT_GAP = 8.0;       /* design px gap below the scene (anchored to bottom) */
+    var BG_PAD = 104;              /* crisp painted edge extension baked around the backdrops */
 
     /* ---- v5: pre-baked soft candle glow sprite (design box) ---- */
     var GLOW_X = 0, GLOW_Y = 120, GLOW_W = 1000, GLOW_H = 960;
@@ -87,7 +89,9 @@
     var GEARS = [];
 
     /* ---- v4: crown & side gears (all spin behind the carved arch) ---- */
-    var CR_X0 = 1100, CR_Y0 = 0, CR_W = 500, CR_H = 240;
+    /* v6: layer starts 24 px above y=0 so the FULL crown_big disc (top at y=-18.8) is
+       drawn without the old flat cut at the top edge of the painting */
+    var CR_X0 = 1100, CR_Y0 = -24, CR_W = 500, CR_H = 264;
     var CR_SH_DX = 3.2, CR_SH_DY = 1.4;
     var CR_LIGHT_CX = 1350.0, CR_LIGHT_CY = 120.0, CR_LIGHT_R = 300.0;
     var CROWN = [
@@ -102,8 +106,8 @@
     var ctx = canvas.getContext("2d");
 
     var W = 0, H = 0, dpr = 1, scale = 1, ox = 0, oy = 0;
-    var bgImg = new Image();          /* day painting + blurred edge extension */
-    var bgNightImg = new Image();     /* night painting + blurred edge extension */
+    var bgImg = new Image();          /* day painting + crisp painted edge extension */
+    var bgNightImg = new Image();     /* night painting + crisp painted edge extension */
     var bgReady = false;
     var bgNightReady = false;
     var glowImg = new Image();        /* pre-baked Gaussian candle light */
@@ -906,8 +910,9 @@
         applyDesignTransform();
 
         if (bgReady) {
-            /* backdrops are pre-extended by BG_PAD on every side so the slightly
-               smaller scene blends seamlessly into the surrounding wall/table */
+            /* backdrops are pre-extended by BG_PAD on every side with real painted
+               oil-brush texture (AI outpaint, no blur) so the slightly smaller scene
+               sits inside the edge-to-edge full-bleed 1920x1080 frame */
             ctx.drawImage(bgImg, -BG_PAD, -BG_PAD, DESIGN_W + 2 * BG_PAD, DESIGN_H + 2 * BG_PAD);
             if (nightMix > 0 && bgNightReady) {
                 ctx.globalAlpha = clamp(nightMix, 0, 1);
@@ -959,9 +964,13 @@
     }
 
     /* ============================================================
-       v5: COZY ANTIQUE ESCAPEMENT "tick... tock..." (Web Audio, no files)
+       v6: COZY ANTIQUE ESCAPEMENT "tick... tock..."
+       PRIMARY: two tiny real MP3 files (tick.mp3 / tock.mp3, baked offline from the
+       exact same synth) played with plain HTML5 <audio> elements — pure Web Audio
+       synthesis stays silent on some Hisense VIDAA / Smart-TV Chromium browsers.
+       FALLBACK: the old Web Audio synth, used only if <audio> fails.
        Even seconds = tick (crisper / slightly higher), odd = tock.
-       Unlocked automatically on the first click / key / touch.
+       Unlocked on the first OK / click / key / touch; tries autoplay once at boot.
        Mute with the M key or ?sound=off
        ============================================================ */
     var AUDIO_CTOR = window.AudioContext || window.webkitAudioContext;
@@ -970,13 +979,19 @@
     var soundOn = !SOUND_QUERY_OFF;
     var lastTickSec = -1;
     var sndHintEl = document.getElementById("sndhint");
+    var tickEl = document.getElementById("tickAudio");
+    var tockEl = document.getElementById("tockAudio");
+    var htmlOk = !!(tickEl && tockEl);
+    var audioUnlocked = false;
+    var primeStarted = false;
 
     function updateSoundHint() {
         if (!sndHintEl) return;
-        var needTap = soundOn && (!actx || actx.state === "suspended");
+        var needTap = soundOn && htmlOk && !audioUnlocked;
         sndHintEl.style.display = needTap ? "block" : "none";
     }
 
+    /* ---- Web Audio (fallback only) ---- */
     function ensureAudio() {
         if (!AUDIO_CTOR) return null;
         if (!actx) {
@@ -1005,8 +1020,7 @@
         return actx;
     }
 
-    function playTick(isTock) {
-        if (!soundOn) return;
+    function playWebAudioTick(isTock) {
         var c = actx;
         if (!c || c.state !== "running" || !noiseBuf) return;
         var t = c.currentTime;
@@ -1062,6 +1076,90 @@
         } catch (e) {}
     }
 
+    /* ---- HTML5 <audio> (primary) ---- */
+    function htmlAudioFailed() {
+        htmlOk = false;
+        updateSoundHint();
+    }
+
+    if (tickEl) {
+        tickEl.addEventListener("error", htmlAudioFailed, false);
+    }
+    if (tockEl) {
+        tockEl.addEventListener("error", htmlAudioFailed, false);
+    }
+
+    function playHtmlTick(isTick) {
+        var el = isTick ? tickEl : tockEl;
+        if (!el) return false;
+        try {
+            try { el.currentTime = 0; } catch (e0) {}
+            var p = el.play();
+            if (p && typeof p.catch === "function") {
+                p.catch(function () { /* silent: autoplay blocked or TV decoder hiccup */ });
+            }
+            return true;
+        } catch (e1) {
+            return false;
+        }
+    }
+
+    /* Prime both <audio> elements at volume 0 inside a user gesture (or at boot when
+       autoplay is allowed). Either promise resolving means media playback is unlocked. */
+    function primeAudio() {
+        if (audioUnlocked || !htmlOk) return;
+        if (!tickEl || !tockEl) return;
+        primeStarted = true;
+        var els = [tickEl, tockEl];
+        var remaining = els.length;
+        var anyOk = false;
+        for (var i = 0; i < els.length; i++) {
+            (function (el) {
+                var settled = false;
+                function done(ok) {
+                    if (settled) return;
+                    settled = true;
+                    try { el.pause(); } catch (e1) {}
+                    try { el.currentTime = 0; } catch (e2) {}
+                    try { el.volume = 1; } catch (e3) {}
+                    if (ok) anyOk = true;
+                    remaining--;
+                    if (remaining <= 0) {
+                        if (anyOk) audioUnlocked = true;
+                        updateSoundHint();
+                    }
+                }
+                try {
+                    el.volume = 0;
+                    try { el.currentTime = 0; } catch (e0) {}
+                    var p = el.play();
+                    if (p && typeof p.then === "function") {
+                        p.then(function () { done(true); }, function () { done(false); });
+                        window.setTimeout(function () { done(true); }, 160);
+                    } else {
+                        /* very old browsers: play() returns undefined */
+                        window.setTimeout(function () { done(true); }, 70);
+                    }
+                } catch (e4) { done(false); }
+            }(els[i]));
+        }
+    }
+    function playTickSound(isTick) {
+        if (!soundOn) return;
+        if (htmlOk) {
+            if (audioUnlocked) {
+                if (playHtmlTick(isTick)) return;
+                htmlAudioFailed();
+            } else if (!primeStarted) {
+                /* never tried: one silent attempt in case the TV allows autoplay */
+                primeAudio();
+            }
+        }
+        /* fallback: Web Audio synth (isTock = !isTick) */
+        ensureAudio();
+        playWebAudioTick(!isTick);
+    }
+
     function updateTickAudio(tehranPseudoMs) {
         var d = new Date(tehranPseudoMs);
         var si = d.getUTCSeconds();
@@ -1071,12 +1169,13 @@
         }
         if (si !== lastTickSec) {
             lastTickSec = si;
-            playTick((si % 2) === 0);
+            playTickSound((si % 2) === 0);   /* even second = tick, odd = tock */
         }
     }
 
     function unlockAudio() {
         ensureAudio();
+        if (!audioUnlocked) primeAudio();
         updateSoundHint();
     }
 
@@ -1149,12 +1248,13 @@
     sparkBlueImg.src = "flame_blue.png";
     emberDotImg.src = "ember_dot.png";
 
-    /* try to start the AudioContext right away; if the TV/OS blocks it, the
-       first OK / click / touch resumes it */
+    /* try to start audio right away; if the TV/OS blocks autoplay, the first
+       OK / click / key / touch unlocks the <audio> elements */
     if (!CAPTURE) {
         ensureAudio();
         updateSoundHint();
-        window.setTimeout(updateSoundHint, 400);
+        window.setTimeout(function () { primeAudio(); updateSoundHint(); }, 350);
+        window.setTimeout(updateSoundHint, 1500);
     }
 
     /* capture / deterministic render API (used only for preview rendering) */
@@ -1188,6 +1288,8 @@
                 hourForce: HOUR_FORCE,
                 soundOn: soundOn,
                 audioState: actx ? actx.state : "none",
+                audioUnlocked: audioUnlocked,
+                htmlOk: htmlOk,
                 sceneFit: SCENE_FIT,
                 dpr: dpr, scale: scale, ox: ox, oy: oy
             };
