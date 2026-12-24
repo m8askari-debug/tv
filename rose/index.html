@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ساعت رز | Rose Clock</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
+#stage{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;background:#000;}
+#bgimg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;}
+#world{position:absolute;left:0;top:0;width:1920px;height:1006px;transform-origin:0 0;-webkit-transform-origin:0 0;}
+.spr{position:absolute;display:block;border:0;pointer-events:none;-webkit-user-select:none;user-select:none;}
+.spin{will-change:transform;}
+@-webkit-keyframes spin{from{-webkit-transform:rotate(0deg);}to{-webkit-transform:rotate(360deg);}}
+@keyframes spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+@-webkit-keyframes spinrev{from{-webkit-transform:rotate(0deg);}to{-webkit-transform:rotate(-360deg);}}
+@keyframes spinrev{from{transform:rotate(0deg);}to{transform:rotate(-360deg);}}
+</style>
+</head>
+<body>
+<div id="stage">
+<img id="bgimg" src="bg_rose.jpg" alt="">
+<div id="world"></div>
+</div>
+<script>
+(function () {
+    "use strict";
+    var W = 1920, H = 1006;
+    var world = document.getElementById("world");
+    var stage = document.getElementById("stage");
+    var QS = String(window.location.search || "");
+
+    var HOUR_FORCE = -1;
+    (function () {
+        var mm = /[?&]hour=([0-9]+(\.[0-9]+)?)/.exec(QS);
+        if (mm) { var hv = parseFloat(mm[1]); if (isFinite(hv)) HOUR_FORCE = ((hv % 24) + 24) % 24; }
+    }());
+    var DEMO_BFLY = /[?&]demo=butterfly/.test(QS);
+
+    /* ---------------- sprites layout (design space 1920 x 1006) ---------------- */
+    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 244, "h": 244}, "g_ll_big": {"x": 445, "y": 518, "w": 252, "h": 249}, "g_ll_small": {"x": 601, "y": 652, "w": 215, "h": 216}, "g_ur_big": {"x": 1156, "y": 165, "w": 314, "h": 314}, "g_lr": {"x": 1299, "y": 405, "w": 263, "h": 263}, "inner_main": {"x": 845, "y": 349, "w": 256, "h": 256}, "inner_dark": {"x": 874, "y": 378, "w": 198, "h": 198}, "inner_outer": {"x": 806, "y": 309, "w": 335, "h": 335}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_petals0": {"x": 500, "y": 58, "w": 113, "h": 117}, "fg_petals1": {"x": 396, "y": 237, "w": 286, "h": 351}, "fg_petals2": {"x": 1288, "y": 496, "w": 282, "h": 287}, "fg_petals3": {"x": 1621, "y": 571, "w": 110, "h": 87}, "fg_scroll": {"x": 756, "y": 781, "w": 99, "h": 99}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}};
+    var SPRITE_FILE = {
+        hand_hour: "hand_hour.png", hand_minute: "hand_minute.png", hand_second: "hand_second.png",
+        g_ul: "g_ul.png", g_ll_big: "g_ll_big.png", g_ll_small: "g_ll_small.png", g_ur_big: "g_ur_big.png", g_lr: "g_lr.png",
+        inner_main: "inner_main.png", inner_dark: "inner_dark.png", inner_outer: "inner_outer.png", boss: "boss.png",
+        fg_petals0: "fg_petals0.png", fg_petals1: "fg_petals1.png", fg_petals2: "fg_petals2.png", fg_petals3: "fg_petals3.png",
+        fg_scroll: "fg_scroll.png", butterfly: "butterfly.png",
+        bloom_bud_tl_half: "bloom_bud_tl_half.png", bloom_bud_tl_full: "bloom_bud_tl_full.png",
+        bloom_bud_r_half: "bloom_bud_r_half.png", bloom_bud_r_full: "bloom_bud_r_full.png"
+    };
+    var PIVOT = {
+        hand_hour: [976.5, 479.2], hand_minute: [976.5, 479.2], hand_second: [976.5, 479.2], boss: [976.5, 479.2],
+        inner_main: [972.9, 476.1], inner_dark: [972.9, 476.1], inner_outer: [972.9, 476.1],
+        g_ul: [676.5, 236.5], g_ll_big: [570.5, 640.5], g_ll_small: [707.5, 759.5], g_ur_big: [1312.5, 321.5], g_lr: [1430.0, 536.0]
+    };
+    var REF_HOUR = 305.57, REF_MINUTE = 58.55, REF_SECOND = 217.91;
+    var BFLY_BODY = [173, 233];      /* butterfly body centre inside its sprite box */
+    var BFLY_REST_HEADING = 331;     /* painted heading in degrees clockwise from 12 */
+
+    /* rotation speed (deg/s) — meshing pairs turn opposite with tooth-count ratio (N_ur=32,N_lr=31 ; N_llbig=30,N_llsmall=30) */
+    var GEAR_SPIN = {
+        g_ll_small: -5.0 * 30 / 30,   /* ccw — meshes with g_ll_big */
+        g_ll_big:   5.0 * 30 / 30,    /* cw */
+        g_ur_big:   6.0,              /* cw  (32 teeth) */
+        g_lr:      -6.0 * 32 / 31,    /* ccw (31 teeth) */
+        g_ul:      -4.0,
+        inner_outer: 3.0,
+        inner_dark: -5.0,
+        inner_main:  2.0
+    };
+    /* draw order (bottom -> top) */
+    var ORDER = ["g_ll_small","g_ll_big","g_ur_big","g_lr","g_ul",
+                 "fg_petals0","fg_petals1","fg_petals2","fg_petals3","fg_scroll",
+                 "bloom_bud_tl_half","bloom_bud_tl_full","bloom_bud_r_half","bloom_bud_r_full",
+                 "inner_outer","inner_dark","inner_main",
+                 "hand_hour","hand_minute","hand_second","boss",
+                 "butterfly"];
+
+    var EL = {};
+    function makeSprite(name) {
+        var b = BOX[name];
+        var img = document.createElement("img");
+        img.className = "spr";
+        img.src = SPRITE_FILE[name];
+        img.alt = "";
+        img.draggable = false;
+        img.style.left = b.x + "px";
+        img.style.top = b.y + "px";
+        img.style.width = b.w + "px";
+        img.style.height = b.h + "px";
+        if (PIVOT[name]) {
+            img.style.transformOrigin = (PIVOT[name][0] - b.x) + "px " + (PIVOT[name][1] - b.y) + "px";
+            img.style.webkitTransformOrigin = (PIVOT[name][0] - b.x) + "px " + (PIVOT[name][1] - b.y) + "px";
+        }
+        if (name === "butterfly") {
+            img.style.transformOrigin = BFLY_BODY[0] + "px " + BFLY_BODY[1] + "px";
+            img.style.webkitTransformOrigin = BFLY_BODY[0] + "px " + BFLY_BODY[1] + "px";
+            img.style.opacity = "0";
+        }
+        world.appendChild(img);
+        EL[name] = img;
+        return img;
+    }
+    (function buildSprites() {
+        for (var i = 0; i < ORDER.length; i++) makeSprite(ORDER[i]);
+        for (var k in GEAR_SPIN) {
+            var el = EL[k];
+            var sp = GEAR_SPIN[k];
+            var dur = 360 / Math.abs(sp);
+            el.style.webkitAnimation = (sp > 0 ? "spin " : "spinrev ") + dur.toFixed(1) + "s linear infinite";
+            el.style.animation = (sp > 0 ? "spin " : "spinrev ") + dur.toFixed(1) + "s linear infinite";
+        }
+        EL.bloom_bud_tl_half.style.opacity = "0"; EL.bloom_bud_tl_full.style.opacity = "0";
+        EL.bloom_bud_r_half.style.opacity = "0";  EL.bloom_bud_r_full.style.opacity = "0";
+    }());
+
+    /* ---------------- view fit ---------------- */
+    function layout() {
+        var vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
+        var kx = vw / W, ky = vh / H;
+        world.style.webkitTransform = "scale(" + kx + "," + ky + ")";
+        world.style.transform = "scale(" + kx + "," + ky + ")";
+    }
+    if (window.addEventListener) window.addEventListener("resize", layout, false);
+    layout();
+
+    /* ---------------- one-time official Iran time sync ---------------- */
+    var offsetMs = 12600000;         /* fallback: client clock +03:30 */
+    var timeSynced = false;
+    var syncStarted = Date.now();
+    function setTehranMsAtServer(tehranMsAtServer) {
+        var finished = Date.now();
+        offsetMs = tehranMsAtServer - (syncStarted + (finished - syncStarted) * 0.5) - 0; /* midpoint */
+        timeSynced = true;
+    }
+    function trySync() {
+        syncStarted = Date.now();
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "https://worldtime.timezone.io/api/timezone/Asia/Tehran", true);
+        xhr.timeout = 7000;
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) return;
+            var ok = false;
+            if (xhr.status >= 200 && xhr.status < 300) {
+                try {
+                    var data = JSON.parse(xhr.responseText);
+                    var uni = Number(data.unixtime);
+                    var off = data.utc_offset || "+03:30";
+                    var sign = off.charAt(0) === "-" ? -1 : 1;
+                    var parts = off.substring(1).split(":");
+                    var mins = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+                    if (uni > 0 && isFinite(mins) && parts.length === 2) {
+                        setTehranMsAtServer(uni * 1000 + sign * mins * 60000);
+                        ok = true;
+                    }
+                } catch (e) {}
+            }
+            if (!ok) trySync2();
+        };
+        xhr.onerror = function () { trySync2(); };
+        xhr.ontimeout = function () { trySync2(); };
+        try { xhr.send(); } catch (e) { trySync2(); }
+    }
+    var tried2 = false;
+    function trySync2() {
+        if (tried2) return; tried2 = true;
+        syncStarted = Date.now();
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "https://timeapi.io/api/time/current/zone?timeZone=Asia%2FTehran", true);
+        xhr.timeout = 7000;
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) return;
+            if (xhr.status >= 200 && xhr.status < 300) {
+                try {
+                    var d = JSON.parse(xhr.responseText);
+                    var ms = Date.UTC(d.year, d.month - 1, d.day, d.hour, d.minute, d.seconds, d.milliSeconds || 0);
+                    if (ms > 0) setTehranMsAtServer(ms);
+                } catch (e) {}
+            }
+        };
+        try { xhr.send(); } catch (e) {}
+    }
+    trySync();
+
+    /* optional preview hour: freeze a virtual Tehran time at hour:30:00 */
+    var forceShift = 0;
+    var forceAnchor = null;
+    (function () {
+        if (HOUR_FORCE < 0) return;
+        var t = new Date(Date.now() + offsetMs);
+        forceAnchor = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), Math.floor(HOUR_FORCE), 30, 0, 0);
+        forceShift = forceAnchor - (Date.now() + offsetMs);
+        /* if the sync lands later, keep the virtual wall-clock anchored to the same absolute fields */
+    }());
+    function shiftForSync() {
+        if (HOUR_FORCE < 0) return;
+        forceShift = forceAnchor - (Date.now() + offsetMs);
+    }
+    /* re-anchor preview hour once the official sync arrives */
+    var _origSet = setTehranMsAtServer;
+    setTehranMsAtServer = function (v) { _origSet(v); shiftForSync(); };
+
+    function tehranNow() { return new Date(Date.now() + offsetMs + forceShift); }
+
+    /* ---------------- clock hands ---------------- */
+    function rotateTo(el, deg) {
+        el.style.webkitTransform = "rotate(" + deg.toFixed(2) + "deg)";
+        el.style.transform = "rotate(" + deg.toFixed(2) + "deg)";
+    }
+    var OVERSHOOT = 0.55;   /* degrees kick before the mechanical settle */
+    var lastSecond = -1;
+    function updateHands(s) {
+        var d = tehranNow();
+        var h = d.getUTCHours(), mi = d.getUTCMinutes(), sec = d.getUTCSeconds();
+        var hourAng = (h % 12) * 30 + mi * 0.5 + sec * (0.5 / 60);
+        var minAng = mi * 6 + sec * 0.1;
+        rotateTo(EL.hand_hour, hourAng - REF_HOUR);
+        rotateTo(EL.hand_minute, minAng - REF_MINUTE);
+        return sec;
+    }
+    function tickSecond(force) {
+        var d = tehranNow();
+        var sec = d.getUTCSeconds();
+        var ang = sec * 6 - REF_SECOND;
+        var e = EL.hand_second;
+        /* step kick with slight overshoot then settle (antique recoil) */
+        e.style.webkitTransition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
+        e.style.transition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
+        e.style.webkitTransform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
+        e.style.transform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
+        window.setTimeout(function () {
+            e.style.webkitTransition = "transform 95ms ease-out";
+            e.style.transition = "transform 95ms ease-out";
+            e.style.webkitTransform = "rotate(" + ang.toFixed(2) + "deg)";
+            e.style.transform = "rotate(" + ang.toFixed(2) + "deg)";
+        }, 88);
+        lastSecond = sec;
+        updateHands();
+        updateBloom();
+        maybeHalfHour();
+    }
+    var tickTimer = null;
+    function scheduleTick() {
+        var now = Date.now();
+        var d = new Date(now + offsetMs + forceShift);
+        var ms = d.getUTCMilliseconds();
+        tickTimer = window.setTimeout(function () { tickSecond(); scheduleTick(); }, (1000 - ms) + 8);
+    }
+
+    /* ---------------- rose bloom schedule ---------------- */
+    function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
+    function bloomValue(hf) {
+        var h = ((hf % 24) + 24) % 24;
+        if (h >= 19.5) { return 1 - ease((h - 19.5) / 4.5) * 0.65; }          /* 19:30 -> 24:00 : 1 -> 0.35 */
+        if (h < 5.5)   { return 0.35 * (1 - ease((h + 0.0) / 5.5)); }          /* 00:00 -> 05:30 : 0.35 -> 0 */
+        if (h < 6.0)   { return 0; }                                           /* closed at dawn */
+        if (h < 11.0)  { return 0.5 * ease((h - 6.0) / 5.0); }                 /* opening to half by 11:00 */
+        if (h < 16.0)  { return 0.5 + 0.5 * ease((h - 11.0) / 5.0); }          /* half -> full by 16:00 */
+        return 1;                                                              /* 16:00 - 19:30 full bloom */
+    }
+    var lastBloomKey = "";
+    function updateBloom() {
+        var d = tehranNow();
+        var hf = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+        var B = bloomValue(hf);
+        var halfOp = B / 0.42; if (halfOp > 1) halfOp = 1;
+        var fullOp = (B - 0.55) / 0.45; if (fullOp < 0) fullOp = 0; if (fullOp > 1) fullOp = 1;
+        var key = halfOp.toFixed(3) + "|" + fullOp.toFixed(3);
+        if (key === lastBloomKey) return;
+        lastBloomKey = key;
+        EL.bloom_bud_tl_half.style.opacity = halfOp.toFixed(3);
+        EL.bloom_bud_r_half.style.opacity = halfOp.toFixed(3);
+        EL.bloom_bud_tl_full.style.opacity = fullOp.toFixed(3);
+        EL.bloom_bud_r_full.style.opacity = fullOp.toFixed(3);
+    }
+
+    /* ---------------- butterfly ---------------- */
+    var PERCHES = [
+        { x: 1712, y: 300, rot: 14 },    /* top-right wood slats */
+        { x: 505,  y: 418, rot: -18 },   /* big left crimson rose */
+        { x: 1668, y: 585, rot: 10 },    /* bottom-right rose bud */
+        { x: 958,  y: 104, rot: 2 },     /* top brass fleuron */
+        { x: 168,  y: 392, rot: -32 }    /* left golden scroll */
+    ];
+    var ENTRIES = [
+        { x: -180, y: 150 }, { x: 2110, y: 110 }, { x: 2110, y: 880 }, { x: -180, y: 860 }, { x: 900, y: -240 }
+    ];
+    var bf = { state: "idle", t0: 0, perchIdx: -1, entryIdx: 0, P0: null, P1: null, P2: null, P3: null, dur: 0, nextT: 0, perchMs: 0, flutterT: 0, raf: 0 };
+    function bez(P0, P1, P2, P3, t) {
+        var u = 1 - t;
+        var x = u*u*u*P0.x + 3*u*u*t*P1.x + 3*u*t*t*P2.x + t*t*t*P3.x;
+        var y = u*u*u*P0.y + 3*u*u*t*P1.y + 3*u*t*t*P2.y + t*t*t*P3.y;
+        var dx = 3*u*u*(P1.x-P0.x) + 6*u*t*(P2.x-P1.x) + 3*t*t*(P3.x-P2.x);
+        var dy = 3*u*u*(P1.y-P0.y) + 6*u*t*(P2.y-P1.y) + 3*t*t*(P3.y-P2.y);
+        return { x: x, y: y, dx: dx, dy: dy };
+    }
+    function applyButterfly(x, y, rotDeg, sx) {
+        var el = EL.butterfly;
+        var dx = x - BFLY_BODY[0] - BOX.butterfly.x;
+        var dy = y - BFLY_BODY[1] - BOX.butterfly.y;
+        var tr = "translate(" + dx.toFixed(1) + "px," + dy.toFixed(1) + "px) rotate(" + rotDeg.toFixed(1) + "deg) scaleX(" + sx.toFixed(3) + ")";
+        el.style.webkitTransform = tr;
+        el.style.transform = tr;
+    }
+    function headingRot(dx, dy) {
+        var v = Math.atan2(dx, -dy) * 180 / Math.PI;   /* degrees clockwise from north */
+        return v - BFLY_REST_HEADING;
+    }
+    function curvedPath(from, to, lift) {
+        var cxm = (from.x + to.x) / 2, cym = (from.y + to.y) / 2;
+        var vx = to.x - from.x, vy = to.y - from.y;
+        var len = Math.sqrt(vx * vx + vy * vy) || 1;
+        var nx = -vy / len, ny = vx / len;
+        return {
+            P1: { x: from.x + vx * 0.30 + nx * lift, y: from.y + vy * 0.30 + ny * lift },
+            P2: { x: from.x + vx * 0.70 + nx * lift * 0.55, y: from.y + vy * 0.70 + ny * lift * 0.55 }
+        };
+    }
+    function triggerButterfly() {
+        if (bf.state !== "idle") return;
+        bf.perchIdx = (bf.perchIdx + 1) % PERCHES.length;
+        bf.entryIdx = (bf.entryIdx + 1 + Math.floor(Math.random() * 3)) % ENTRIES.length;
+        var tgt = PERCHES[bf.perchIdx];
+        var ent = ENTRIES[bf.entryIdx];
+        var lift = 150 + Math.random() * 130;
+        var cp = curvedPath(ent, tgt, lift);
+        bf.P0 = ent; bf.P1 = cp.P1; bf.P2 = cp.P2; bf.P3 = tgt;
+        bf.dur = 5600 + Math.random() * 1400;
+        bf.t0 = Date.now();
+        bf.state = "in";
+        bf.perchMs = 15000 + Math.floor(Math.random() * 9000);
+        EL.butterfly.style.opacity = "1";
+        if (!bf.raf) bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
+    }
+    function bfStep() {
+        bf.raf = 0;
+        var now = Date.now();
+        var el = EL.butterfly;
+        if (bf.state === "in") {
+            var t = (now - bf.t0) / bf.dur;
+            if (t >= 1) {
+                t = 1; bf.state = "perch"; bf.nextT = now + bf.perchMs; bf.flutterT = now + 2500 + Math.random() * 3000;
+                applyButterfly(bf.P3.x, bf.P3.y, bf.P3.rot, 1);
+            } else {
+                var te = t * t * (3 - 2 * t) * 0.35 + t * 0.65;
+                var p = bez(bf.P0, bf.P1, bf.P2, bf.P3, te);
+                var flap = 0.52 + 0.48 * Math.abs(Math.sin(now / 1000 * 13));
+                var rot = headingRot(p.dx, p.dy);
+                applyButterfly(p.x, p.y, rot, flap);
+            }
+        } else if (bf.state === "perch") {
+            /* occasional gentle flutter while perched */
+            var f = 1;
+            if (now > bf.flutterT) {
+                if (!bf.flutterEnd) { bf.flutterEnd = now + 950; }
+                if (now < bf.flutterEnd) {
+                    f = 0.6 + 0.4 * Math.abs(Math.sin(now / 1000 * 15));
+                    if (now > bf.flutterEnd - 20) { bf.flutterEnd = 0; bf.flutterT = now + 3500 + Math.random() * 4000; }
+                } else { bf.flutterEnd = 0; bf.flutterT = now + 3500 + Math.random() * 4000; }
+            }
+            applyButterfly(bf.P3.x, bf.P3.y, bf.P3.rot, f);
+            if (now >= bf.nextT) {
+                var cur = bf.P3;
+                var ex = ENTRIES[(bf.entryIdx + 2) % ENTRIES.length];
+                var cp = curvedPath(cur, ex, 120 + Math.random() * 120);
+                bf.P0 = cur; bf.P1 = cp.P1; bf.P2 = cp.P2; bf.P3 = ex;
+                bf.dur = 4600 + Math.random() * 1300;
+                bf.t0 = now; bf.state = "out";
+            }
+        } else if (bf.state === "out") {
+            var t2 = (now - bf.t0) / bf.dur;
+            if (t2 >= 1) {
+                bf.state = "idle"; el.style.opacity = "0"; return;
+            }
+            var te2 = t2 * t2 * (3 - 2 * t2) * 0.35 + t2 * 0.65;
+            var p2 = bez(bf.P0, bf.P1, bf.P2, bf.P3, te2);
+            var flap2 = 0.52 + 0.48 * Math.abs(Math.sin(now / 1000 * 14));
+            applyButterfly(p2.x, p2.y, headingRot(p2.dx, p2.dy), flap2);
+        } else {
+            return;
+        }
+        bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
+    }
+    function maybeHalfHour() {
+        if (HOUR_FORCE >= 0) return;      /* preview hour: no automatic half-hour flight */
+        var d = tehranNow();
+        if (d.getUTCSeconds() !== 0) return;
+        if (d.getUTCMinutes() % 30 !== 0) return;
+        var key = d.getUTCFullYear() + "-" + d.getUTCMonth() + "-" + d.getUTCDate() + "-" + d.getUTCHours() + "-" + d.getUTCMinutes();
+        if (bf.lastHalfKey === key) return;
+        bf.lastHalfKey = key;
+        triggerButterfly();
+    }
+
+    /* remote OK / click / tap triggers a flight immediately */
+    if (document.addEventListener) {
+        document.addEventListener("keydown", function (ev) {
+            var k = ev.keyCode || ev.which;
+            if (k === 13 || k === 32 || k === 415) triggerButterfly();
+        }, false);
+        stage.addEventListener("click", function () { triggerButterfly(); }, false);
+        stage.addEventListener("touchstart", function () { triggerButterfly(); }, false);
+    }
+
+    /* ---------------- start ---------------- */
+    tickSecond();
+    scheduleTick();
+    window.__roseReady = true;
+    if (DEMO_BFLY) { window.setTimeout(triggerButterfly, 600); }
+    window.__rose = { triggerButterfly: triggerButterfly, bloomValue: bloomValue, tehranNow: tehranNow, isSynced: function () { return timeSynced; } };
+}());
+</script>
+</body>
+</html>
