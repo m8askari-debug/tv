@@ -254,8 +254,8 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
     function bloomValue(hf) {
         var h = ((hf % 24) + 24) % 24;
-        if (h >= 19.5) { return 1 - ease((h - 19.5) / 4.5) * 0.65; }          /* 19:30 -> 24:00 : 1 -> 0.35 */
-        if (h < 5.5)   { return 0.35 * (1 - ease((h + 0.0) / 5.5)); }          /* 00:00 -> 05:30 : 0.35 -> 0 */
+        if (h >= 19.5) { return 1 - ease((h - 19.5) / 3.5) * 0.75; }          /* 19:30 -> 23:00 : 1 -> 0.25 */
+        if (h < 5.5)   { return 0.25 * (1 - ease(h / 5.5)); }                  /* 00:00 -> 05:30 : 0.25 -> 0 */
         if (h < 6.0)   { return 0; }                                           /* closed at dawn */
         if (h < 11.0)  { return 0.5 * ease((h - 6.0) / 5.0); }                 /* opening to half by 11:00 */
         if (h < 16.0)  { return 0.5 + 0.5 * ease((h - 11.0) / 5.0); }          /* half -> full by 16:00 */
