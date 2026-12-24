@@ -19,13 +19,31 @@
         width: 100vw;
         height: 100vh;
         display: block;
-        background: #000;
+        background: #0c0705;
         cursor: default;
+    }
+    #sndhint {
+        position: fixed;
+        right: 12px;
+        bottom: 12px;
+        width: 30px;
+        height: 30px;
+        line-height: 30px;
+        text-align: center;
+        border-radius: 50%;
+        background: rgba(10, 6, 3, 0.30);
+        color: rgba(255, 224, 176, 0.75);
+        font-size: 16px;
+        font-family: Georgia, serif;
+        display: none;
+        pointer-events: none;
+        z-index: 5;
     }
 </style>
 </head>
 <body>
 <canvas id="stage"></canvas>
+<div id="sndhint">&#9834;</div>
 
 <script>
 (function () {
@@ -41,6 +59,19 @@
     var WICK_X = 369.0, WICK_BASE_Y = 590.0;
     var WICK_TIP_X = 375.0, WICK_TIP_Y = 556.0;
     var FLAME_H = 156.0, FLAME_W = 24.0;
+
+    /* ---- v5: scene fit (breathing room above the crown gears on TV overscan) ---- */
+    var SCENE_FIT = 0.91;          /* scene drawn at 91% inside the 1920x1080 design frame */
+    var SCENE_BOT_GAP = 14.0;      /* design px gap below the scene (anchored to bottom) */
+    var BG_PAD = 104;              /* blurred edge extension baked around the backdrops */
+
+    /* ---- v5: pre-baked soft candle glow sprite (design box) ---- */
+    var GLOW_X = 0, GLOW_Y = 120, GLOW_W = 1000, GLOW_H = 960;
+
+    /* ---- v5: antique stepped second hand ---- */
+    var SECOND_STEP_OUT = 0.085;     /* fast kick over the first ~85 ms */
+    var SECOND_STEP_SETTLE = 0.165;  /* micro overshoot damped back to rest by 165 ms */
+    var SECOND_OVERSHOOT = 0.085;    /* overshoot in ticks (x 6 deg) */
 
     /* ---- v3: lower escapement window (oval aperture under the dial) ---- */
     var AP_CX = 1320.0, AP_CY = 779.5;        /* aperture centre */
@@ -71,12 +102,54 @@
     var ctx = canvas.getContext("2d");
 
     var W = 0, H = 0, dpr = 1, scale = 1, ox = 0, oy = 0;
-    var bgImg = new Image();
+    var bgImg = new Image();          /* day painting + blurred edge extension */
+    var bgNightImg = new Image();     /* night painting + blurred edge extension */
     var bgReady = false;
-    var lightMap = null;
+    var bgNightReady = false;
+    var glowImg = new Image();        /* pre-baked Gaussian candle light */
+    var glowReady = false;
+    var sparkBlueImg = new Image();   /* soft blue flame base blob */
+    var emberDotImg = new Image();    /* soft warm ember / wick dot */
 
-    var CAPTURE = /[?&]capture=1/.test(String(window.location.search || ""));
+    var QS = String(window.location.search || "");
+    var CAPTURE = /[?&]capture=1/.test(QS);
+    var MODE_FORCE = /[?&]mode=night/.test(QS) ? 1 : (/[?&]mode=day/.test(QS) ? 0 : -1);
+    var HOUR_FORCE = -1;
+    var SOUND_QUERY_OFF = /[?&]sound=off/.test(QS);
+    (function () {
+        var mm = /[?&]hour=([0-9]+(\.[0-9]+)?)/.exec(QS);
+        if (mm) {
+            var hv = parseFloat(mm[1]);
+            if (isFinite(hv)) {
+                hv = ((hv % 24) + 24) % 24;
+                HOUR_FORCE = hv * 60.0;
+            }
+        }
+    }());
     var raf = null;
+
+    /* ============================================================
+       DAY / NIGHT SCHEDULE (live Asia/Tehran clock)
+         06:00 - 17:30  day   (nightMix 0)
+         17:30 - 18:00  dusk crossfade  0 -> 1
+         18:00 - 05:30  night (nightMix 1)
+         05:30 - 06:00  dawn crossfade  1 -> 0
+       ============================================================ */
+    function nightMixFromMinute(t) {
+        t = ((t % 1440) + 1440) % 1440;
+        if (t >= 1050 && t < 1080) return (t - 1050) / 30;
+        if (t >= 330 && t < 360) return 1 - (t - 330) / 30;
+        if (t >= 360 && t < 1050) return 0;
+        return 1;
+    }
+
+    function getNightMix(tehranPseudoMs) {
+        if (MODE_FORCE >= 0) return MODE_FORCE;
+        if (HOUR_FORCE >= 0) return nightMixFromMinute(HOUR_FORCE);
+        var d = new Date(tehranPseudoMs);
+        var t = d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60 + d.getUTCMilliseconds() / 60000;
+        return nightMixFromMinute(t);
+    }
 
     /* ============================================================
        IRAN OFFICIAL TIME (same logic as the original repo clock:
@@ -202,9 +275,13 @@
     }
 
     function applyDesignTransform() {
+        /* v5: the 1920x1080 scene is drawn at SCENE_FIT anchored to the bottom-centre
+           inside the fitted design frame, giving the crown gears breathing room at the top */
+        var fx0 = (DESIGN_W - DESIGN_W * SCENE_FIT) / 2;
+        var fy0 = DESIGN_H - DESIGN_H * SCENE_FIT - SCENE_BOT_GAP;
         ctx.setTransform(
-            dpr * scale, 0, 0, dpr * scale,
-            dpr * ox, dpr * oy
+            dpr * scale * SCENE_FIT, 0, 0, dpr * scale * SCENE_FIT,
+            dpr * (ox + fx0 * scale), dpr * (oy + fy0 * scale)
         );
     }
 
@@ -246,93 +323,13 @@
     }
 
     /* ============================================================
-       WARM CANDLELIGHT MAP (pre-rendered once, flickered by alpha)
+       WARM CANDLELIGHT SPRITE (pre-rendered in Python as candle_glow.png:
+       Gaussian / exponential falloff, strict alpha 0 well inside the box,
+       dithered against 8-bit TV banding). No runtime radial gradients —
+       older Hisense VIDAA WebKit rendered those as hard-edged flat discs.
        ============================================================ */
-    function radialInto(c, cx, cy, rx, ry, stops) {
-        c.save();
-        c.translate(cx, cy);
-        c.scale(1, ry / rx);
-        var g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
-        for (var i = 0; i < stops.length; i++) {
-            g.addColorStop(stops[i][0], stops[i][1]);
-        }
-        c.fillStyle = g;
-        c.beginPath();
-        c.arc(0, 0, rx, 0, Math.PI * 2);
-        c.fill();
-        c.restore();
-    }
-
     function buildLightMap() {
-        lightMap = document.createElement("canvas");
-        lightMap.width = DESIGN_W;
-        lightMap.height = DESIGN_H;
-        var c = lightMap.getContext("2d");
-        c.globalCompositeOperation = "lighter";
-
-        /* wide ambient warm halo around the flame */
-        radialInto(c, WICK_X, 520, 560, 470, [
-            [0.00, "rgba(255,152,62,0.22)"],
-            [0.24, "rgba(255,138,52,0.125)"],
-            [0.50, "rgba(255,122,42,0.055)"],
-            [0.78, "rgba(255,110,36,0.016)"],
-            [1.00, "rgba(255,105,30,0)"]
-        ]);
-
-        /* wax pool / candle top rim glow */
-        radialInto(c, 357, 586, 104, 38, [
-            [0.00, "rgba(255,222,150,0.46)"],
-            [0.45, "rgba(255,196,112,0.22)"],
-            [1.00, "rgba(255,170,86,0)"]
-        ]);
-
-        /* carved wax body: warm light spilling down from the top */
-        radialInto(c, 360, 606, 120, 190, [
-            [0.00, "rgba(255,198,120,0.31)"],
-            [0.42, "rgba(255,172,94,0.125)"],
-            [1.00, "rgba(255,160,80,0)"]
-        ]);
-
-        /* hammered copper cup + its bright rim */
-        radialInto(c, 368, 826, 158, 104, [
-            [0.00, "rgba(255,210,138,0.40)"],
-            [0.42, "rgba(255,180,100,0.20)"],
-            [1.00, "rgba(255,155,76,0)"]
-        ]);
-
-        /* copper drip tray */
-        radialInto(c, 362, 908, 248, 66, [
-            [0.00, "rgba(255,196,118,0.35)"],
-            [0.48, "rgba(255,165,86,0.16)"],
-            [1.00, "rgba(255,150,74,0)"]
-        ]);
-
-        /* glossy table reflection pool in front of the holder */
-        radialInto(c, 344, 1014, 380, 108, [
-            [0.00, "rgba(255,168,84,0.33)"],
-            [0.45, "rgba(255,146,66,0.145)"],
-            [1.00, "rgba(255,130,54,0)"]
-        ]);
-
-        /* spill onto the pine sprigs, berries and blossom */
-        radialInto(c, 520, 650, 250, 190, [
-            [0.00, "rgba(255,176,92,0.16)"],
-            [0.5, "rgba(255,160,78,0.065)"],
-            [1.00, "rgba(255,150,70,0)"]
-        ]);
-
-        /* faint warm bounce on the window pane and sill behind */
-        radialInto(c, WICK_X, 470, 190, 150, [
-            [0.00, "rgba(255,160,74,0.13)"],
-            [0.55, "rgba(255,145,62,0.045)"],
-            [1.00, "rgba(255,140,58,0)"]
-        ]);
-
-        /* copper handle swirl at left */
-        radialInto(c, 210, 800, 150, 120, [
-            [0.00, "rgba(255,150,70,0.13)"],
-            [1.00, "rgba(255,140,60,0)"]
-        ]);
+        /* kept as a no-op name for compatibility; all light is the pre-baked sprite */
     }
 
     /* ============================================================
@@ -369,6 +366,7 @@
         crown_r2: "crown_r2.png", crown_r2_sh: "crown_r2_sh.png", crown_r2_fg: "crown_r2_fg.png"
     };
     var sprites = {};
+    var spritesNight = {};       /* night-toned copies of every brass sprite */
     var spritesLoaded = 0, spritesTotal = 0, spritesReady = false;
 
     var handLayer = document.createElement("canvas");
@@ -376,42 +374,78 @@
     handLayer.height = HAND_LAYER_SIZE;
     var hctx = handLayer.getContext("2d");
 
+    function nightName(fn) {
+        return fn.replace(/\.png$/, "_night.png");
+    }
+
+    function spriteDone() {
+        spritesLoaded++;
+        if (spritesLoaded >= spritesTotal) {
+            spritesReady = true;
+            checkReady();
+        }
+    }
+
     function loadSprites() {
         for (var key in SPRITES) {
             if (!SPRITES.hasOwnProperty(key)) continue;
-            spritesTotal++;
             (function (k) {
+                var nightVariant = (k !== "cavityMask");
+                spritesTotal += nightVariant ? 2 : 1;
                 var im = new Image();
-                im.onload = function () {
-                    sprites[k] = im;
-                    spritesLoaded++;
-                    if (spritesLoaded >= spritesTotal) {
-                        spritesReady = true;
-                        checkReady();
-                    }
-                };
-                im.onerror = function () {
-                    spritesLoaded++;
-                    if (spritesLoaded >= spritesTotal) {
-                        spritesReady = true;
-                        checkReady();
-                    }
-                };
+                im.onload = function () { sprites[k] = im; spriteDone(); };
+                im.onerror = function () { spriteDone(); };
                 im.src = SPRITES[k];
+                if (nightVariant) {
+                    var im2 = new Image();
+                    im2.onload = function () { spritesNight[k] = im2; spriteDone(); };
+                    im2.onerror = function () { spriteDone(); };
+                    im2.src = nightName(SPRITES[k]);
+                }
             }(key));
         }
     }
 
-    function drawHands(tehranPseudoMs, fl) {
+    /* draw a sprite, blended between its day and night tone by nightMix */
+    function drawSpriteOn(c, key, x, y, w, h, nightMix) {
+        var im = sprites[key];
+        if (im) c.drawImage(im, x, y, w, h);
+        if (nightMix > 0.004) {
+            var imn = spritesNight[key];
+            if (imn) {
+                c.globalAlpha = nightMix;
+                c.drawImage(imn, x, y, w, h);
+                c.globalAlpha = 1;
+            }
+        }
+    }
+
+    /* antique stepped escapement: kick + micro overshoot + dead-still rest */
+    function secondHandSteps(frac) {
+        if (frac < SECOND_STEP_OUT) {
+            var u = frac / SECOND_STEP_OUT;
+            return (1 - Math.pow(1 - u, 3)) * (1 + SECOND_OVERSHOOT);
+        }
+        if (frac < SECOND_STEP_SETTLE) {
+            var v = (frac - SECOND_STEP_OUT) / (SECOND_STEP_SETTLE - SECOND_STEP_OUT);
+            return 1 + SECOND_OVERSHOOT * Math.pow(1 - v, 2.2);
+        }
+        return 1;
+    }
+
+    function drawHands(tehranPseudoMs, fl, nightMix) {
+        if (nightMix === undefined) nightMix = 0;
         var d = new Date(tehranPseudoMs);
         var ms = d.getUTCMilliseconds();
         var s = d.getUTCSeconds() + ms / 1000;
         var m = d.getUTCMinutes() + s / 60;
         var h = (d.getUTCHours() % 12) + m / 60;
 
+        var secInt = Math.floor(s);
+        var secFrac = s - secInt;
         var aHour = h / 12 * Math.PI * 2;
         var aMin = m / 60 * Math.PI * 2;
-        var aSec = s / 60 * Math.PI * 2;
+        var aSec = ((secInt + secondHandSteps(secFrac)) % 60) / 60 * Math.PI * 2;
 
         if (!spritesReady) return;
 
@@ -424,31 +458,29 @@
         hctx.clearRect(0, 0, HAND_LAYER_SIZE, HAND_LAYER_SIZE);
 
         var hands = [
-            [sprites.hour, sprites.shadowHour, aHour],
-            [sprites.minute, sprites.shadowMinute, aMin],
-            [sprites.second, sprites.shadowSecond, aSec]
+            ["hour", "shadowHour", aHour],
+            ["minute", "shadowMinute", aMin],
+            ["second", "shadowSecond", aSec]
         ];
         for (var i = 0; i < hands.length; i++) {
-            var body = hands[i][0], sh = hands[i][1], ang = hands[i][2];
-            if (sh) {
+            var bodyKey = hands[i][0], shKey = hands[i][1], ang = hands[i][2];
+            if (sprites[shKey]) {
                 hctx.save();
                 hctx.translate(ccx + SHADOW_DX, ccy + SHADOW_DY);
                 hctx.rotate(ang);
-                hctx.drawImage(sh, -310, -310, 620, 620);
+                drawSpriteOn(hctx, shKey, -310, -310, 620, 620, nightMix);
                 hctx.restore();
             }
-            if (body) {
+            if (sprites[bodyKey]) {
                 hctx.save();
                 hctx.translate(ccx, ccy);
                 hctx.rotate(ang);
-                hctx.drawImage(body, -310, -310, 620, 620);
+                drawSpriteOn(hctx, bodyKey, -310, -310, 620, 620, nightMix);
                 hctx.restore();
             }
         }
         /* sculpted antique-brass dome boss */
-        if (sprites.boss) {
-            hctx.drawImage(sprites.boss, ccx - 50, ccy - 50, 100, 100);
-        }
+        drawSpriteOn(hctx, "boss", ccx - 50, ccy - 50, 100, 100, nightMix);
 
         /* world-frame candlelight on the brass (warmer toward the flame) + live flicker */
         var fs = 0.95 + 0.24 * fl;
@@ -542,7 +574,8 @@
     gearLayer.height = GH;
     var gctx = gearLayer.getContext("2d");
 
-    function drawGears(tSec, fl) {
+    function drawGears(tSec, fl, nightMix) {
+        if (nightMix === undefined) nightMix = 0;
         if (!spritesReady) return;
 
         gctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -559,7 +592,7 @@
             gctx.save();
             gctx.translate(g.c[0] + GEAR_SH_DX - GX0, g.c[1] + GEAR_SH_DY - GY0);
             gctx.rotate(g.d + g.w * tSec);
-            gctx.drawImage(sprites["gear_" + g.name + "_sh"], -box / 2, -box / 2, box, box);
+            drawSpriteOn(gctx, "gear_" + g.name + "_sh", -box / 2, -box / 2, box, box, nightMix);
             gctx.restore();
         }
 
@@ -570,7 +603,7 @@
             gctx.save();
             gctx.translate(g.c[0] - GX0, g.c[1] - GY0);
             gctx.rotate(g.d + g.w * tSec);
-            gctx.drawImage(sprites["gear_" + g.name], -box / 2, -box / 2, box, box);
+            drawSpriteOn(gctx, "gear_" + g.name, -box / 2, -box / 2, box, box, nightMix);
             gctx.restore();
         }
 
@@ -606,9 +639,7 @@
 
         /* 5 — composite the gear layer, then the original bridge bar on top */
         ctx.drawImage(gearLayer, GX0, GY0, GW, GH);
-        if (sprites.bridge) {
-            ctx.drawImage(sprites.bridge, BR_X0, BR_Y0, BR_W, BR_H);
-        }
+        drawSpriteOn(ctx, "bridge", BR_X0, BR_Y0, BR_W, BR_H, nightMix);
     }
 
     /* ============================================================
@@ -622,7 +653,8 @@
     crownLayer.height = CR_H;
     var cctx = crownLayer.getContext("2d");
 
-    function drawCrownGears(tSec, fl) {
+    function drawCrownGears(tSec, fl, nightMix) {
+        if (nightMix === undefined) nightMix = 0;
         if (!spritesReady) return;
 
         cctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -640,7 +672,7 @@
             cctx.save();
             cctx.translate(g.cx + CR_SH_DX - CR_X0, g.cy + CR_SH_DY - CR_Y0);
             cctx.rotate(ang);
-            cctx.drawImage(sprites["crown_" + g.name + "_sh"], -box / 2, -box / 2, box, box);
+            drawSpriteOn(cctx, "crown_" + g.name + "_sh", -box / 2, -box / 2, box, box, nightMix);
             cctx.restore();
         }
 
@@ -652,7 +684,7 @@
             cctx.save();
             cctx.translate(g.cx - CR_X0, g.cy - CR_Y0);
             cctx.rotate(ang);
-            cctx.drawImage(sprites["crown_" + g.name], -box / 2, -box / 2, box, box);
+            drawSpriteOn(cctx, "crown_" + g.name, -box / 2, -box / 2, box, box, nightMix);
             cctx.restore();
         }
 
@@ -683,7 +715,7 @@
         ctx.drawImage(crownLayer, CR_X0, CR_Y0, CR_W, CR_H);
         for (i = 0; i < CROWN.length; i++) {
             g = CROWN[i];
-            ctx.drawImage(sprites["crown_" + g.name + "_fg"], g.fg[0], g.fg[1], g.fg[2], g.fg[3]);
+            drawSpriteOn(ctx, "crown_" + g.name + "_fg", g.fg[0], g.fg[1], g.fg[2], g.fg[3], nightMix);
         }
     }
 
@@ -734,36 +766,17 @@
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
 
-        /* 1 — soft outer halo */
-        var hx = cx + sway * 0.35;
-        var hy = baseY - fh * 0.42;
-        var hr = fh * 1.72;
-        var gHalo = ctx.createRadialGradient(hx, hy, 2, hx, hy, hr);
-        gHalo.addColorStop(0.00, "rgba(255,148,54," + (0.34 * br).toFixed(3) + ")");
-        gHalo.addColorStop(0.22, "rgba(255,128,40," + (0.17 * br).toFixed(3) + ")");
-        gHalo.addColorStop(0.48, "rgba(255,104,26," + (0.065 * br).toFixed(3) + ")");
-        gHalo.addColorStop(0.75, "rgba(255,86,16," + (0.022 * br).toFixed(3) + ")");
-        gHalo.addColorStop(1.00, "rgba(255,80,10,0)");
-        ctx.fillStyle = gHalo;
-        ctx.beginPath();
-        ctx.arc(hx, hy, hr, 0, Math.PI * 2);
-        ctx.fill();
+        /* 1 — (v5) the soft outer halo is the pre-baked Gaussian candle_glow.png sprite
+           drawn behind the flame — NO runtime radial gradients (they turned into
+           hard-edged flat discs on Hisense VIDAA WebKit). */
 
-        /* 2 — blue-violet combustion base hugging the wick */
-        ctx.save();
-        ctx.translate(cx, baseY - fh * 0.07);
-        ctx.scale(1, 0.42);
+        /* 2 — blue-violet combustion base hugging the wick (pre-baked soft sprite) */
         var bw = halfW * 0.95;
-        var gBlue = ctx.createRadialGradient(0, 0, 1, 0, 0, bw);
-        gBlue.addColorStop(0.00, "rgba(120,160,255," + (0.62 * br).toFixed(3) + ")");
-        gBlue.addColorStop(0.45, "rgba(86,96,235," + (0.34 * br).toFixed(3) + ")");
-        gBlue.addColorStop(0.78, "rgba(96,58,200,0.10)");
-        gBlue.addColorStop(1.00, "rgba(90,40,180,0)");
-        ctx.fillStyle = gBlue;
-        ctx.beginPath();
-        ctx.arc(0, 0, bw, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        if (sparkBlueImg && sparkBlueImg.complete && sparkBlueImg.naturalWidth) {
+            ctx.globalAlpha = clamp(0.62 * br, 0, 1);
+            ctx.drawImage(sparkBlueImg, cx - bw, baseY - fh * 0.07 - bw * 0.42, bw * 2, bw * 0.84);
+            ctx.globalAlpha = 1;
+        }
 
         /* 3 — outer golden plume (two soft passes) */
         var gOut = ctx.createLinearGradient(0, baseY, 0, baseY - fh);
@@ -825,15 +838,13 @@
             var ea = Math.sin(Math.PI * Math.min(1, u * 1.12)) *
                      0.42 * br * (0.55 + 0.45 * Math.sin(OMEGA * 7 * t + mi));
             var er = 1.6 + 1.9 * u;
-            var gE = ctx.createRadialGradient(ex, ey, 0, ex, ey, er * 2.6);
-            gE.addColorStop(0.00, "rgba(255,226,150," + ea.toFixed(3) + ")");
-            gE.addColorStop(0.45, "rgba(255,170,70," + (ea * 0.45).toFixed(3) + ")");
-            gE.addColorStop(1.00, "rgba(255,140,40,0)");
-            ctx.fillStyle = gE;
-            ctx.beginPath();
-            ctx.arc(ex, ey, er * 2.6, 0, Math.PI * 2);
-            ctx.fill();
+            if (emberDotImg && emberDotImg.complete && emberDotImg.naturalWidth) {
+                var rr = er * 2.6;
+                ctx.globalAlpha = clamp(ea, 0, 1);
+                ctx.drawImage(emberDotImg, ex - rr, ey - rr, rr * 2, rr * 2);
+            }
         }
+        ctx.globalAlpha = 1;
 
         ctx.restore();
 
@@ -858,14 +869,12 @@
 
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
-        var gWt = ctx.createRadialGradient(374.4, 559.6, 0.4, 374.4, 559.6, 7.5);
-        gWt.addColorStop(0.00, "rgba(255,214,120," + (0.55 * br).toFixed(3) + ")");
-        gWt.addColorStop(0.45, "rgba(255,140,50," + (0.26 * br).toFixed(3) + ")");
-        gWt.addColorStop(1.00, "rgba(255,100,30,0)");
-        ctx.fillStyle = gWt;
-        ctx.beginPath();
-        ctx.arc(374.4, 559.6, 7.5, 0, Math.PI * 2);
-        ctx.fill();
+        if (emberDotImg && emberDotImg.complete && emberDotImg.naturalWidth) {
+            var wr = 7.5;
+            ctx.globalAlpha = clamp(0.55 * br, 0, 1);
+            ctx.drawImage(emberDotImg, 374.4 - wr, 559.6 - wr, wr * 2, wr * 2);
+            ctx.globalAlpha = 1;
+        }
         ctx.restore();
     }
 
@@ -876,35 +885,44 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = "source-over";
-        ctx.fillStyle = "#000";
+        ctx.fillStyle = "#0c0705";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         applyDesignTransform();
 
+        var nightMix = getNightMix(tehranPseudoMs);
+
         if (bgReady) {
-            ctx.drawImage(bgImg, 0, 0, DESIGN_W, DESIGN_H);
+            /* backdrops are pre-extended by BG_PAD on every side so the slightly
+               smaller scene blends seamlessly into the surrounding wall/table */
+            ctx.drawImage(bgImg, -BG_PAD, -BG_PAD, DESIGN_W + 2 * BG_PAD, DESIGN_H + 2 * BG_PAD);
+            if (nightMix > 0 && bgNightReady) {
+                ctx.globalAlpha = clamp(nightMix, 0, 1);
+                ctx.drawImage(bgNightImg, -BG_PAD, -BG_PAD, DESIGN_W + 2 * BG_PAD, DESIGN_H + 2 * BG_PAD);
+                ctx.globalAlpha = 1;
+            }
 
             var fl = flick(tSec);
 
-            /* synchronized warm flickering light across wax, copper & table */
-            ctx.globalCompositeOperation = "screen";
-            ctx.globalAlpha = clamp(0.82 + 0.26 * fl, 0.52, 1.06);
-            ctx.drawImage(lightMap, 0, 0, DESIGN_W, DESIGN_H);
-            ctx.globalAlpha = 1;
-            ctx.globalCompositeOperation = "source-over";
+            /* pre-baked, dithered Gaussian candle light (normal alpha, gentle flicker) */
+            if (glowReady) {
+                ctx.globalAlpha = clamp((0.80 + 0.16 * fl) * (0.86 + 0.14 * nightMix), 0.50, 1.0);
+                ctx.drawImage(glowImg, GLOW_X, GLOW_Y, GLOW_W, GLOW_H);
+                ctx.globalAlpha = 1;
+            }
 
             /* living flame */
             drawFlame(tSec, fl);
 
             /* animated brass gear train behind the bridge bar */
             if (spritesReady) {
-                drawCrownGears(tSec, fl);
-                drawGears(tSec, fl);
+                drawCrownGears(tSec, fl, nightMix);
+                drawGears(tSec, fl, nightMix);
             }
 
             /* live official-time hands */
             if (spritesReady) {
-                drawHands(tehranPseudoMs, fl);
+                drawHands(tehranPseudoMs, fl, nightMix);
             }
         }
 
@@ -915,7 +933,9 @@
 
     function loop() {
         var tSec = (Date.now() - t0) / 1000;
-        renderFrame(tSec, getTehranNow().getTime());
+        var nowMs = getTehranNow().getTime();
+        renderFrame(tSec, nowMs);
+        updateTickAudio(nowMs);
         raf = window.requestAnimationFrame ||
               window.webkitRequestAnimationFrame;
         if (raf) {
@@ -924,6 +944,139 @@
             window.setTimeout(loop, 33);
         }
     }
+
+    /* ============================================================
+       v5: COZY ANTIQUE ESCAPEMENT "tick... tock..." (Web Audio, no files)
+       Even seconds = tick (crisper / slightly higher), odd = tock.
+       Unlocked automatically on the first click / key / touch.
+       Mute with the M key or ?sound=off
+       ============================================================ */
+    var AUDIO_CTOR = window.AudioContext || window.webkitAudioContext;
+    var actx = null;
+    var noiseBuf = null;
+    var soundOn = !SOUND_QUERY_OFF;
+    var lastTickSec = -1;
+    var sndHintEl = document.getElementById("sndhint");
+
+    function updateSoundHint() {
+        if (!sndHintEl) return;
+        var needTap = soundOn && (!actx || actx.state === "suspended");
+        sndHintEl.style.display = needTap ? "block" : "none";
+    }
+
+    function ensureAudio() {
+        if (!AUDIO_CTOR) return null;
+        if (!actx) {
+            try {
+                actx = new AUDIO_CTOR();
+            } catch (e) {
+                actx = null;
+                return null;
+            }
+            try {
+                var len = Math.floor(actx.sampleRate * 0.25);
+                noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+                var data = noiseBuf.getChannelData(0);
+                for (var i = 0; i < len; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+            } catch (e2) {
+                noiseBuf = null;
+            }
+        }
+        if (actx.state === "suspended") {
+            try { actx.resume(); } catch (e3) {}
+        }
+        return actx;
+    }
+
+    function playTick(isTock) {
+        if (!soundOn) return;
+        var c = actx;
+        if (!c || c.state !== "running" || !noiseBuf) return;
+        var t = c.currentTime;
+        var fN = isTock ? 1760 : 2240;   /* escapement click (band-pass noise) */
+        var fP = isTock ? 1150 : 1420;   /* tiny brass ping */
+        var fB = isTock ? 262 : 320;     /* soft wooden case thump */
+        var gN = isTock ? 0.115 : 0.130;
+
+        try {
+            /* 1 — escapement noise click */
+            var src = c.createBufferSource();
+            src.buffer = noiseBuf;
+            var bp = c.createBiquadFilter();
+            bp.type = "bandpass";
+            bp.frequency.value = fN;
+            bp.Q.value = 5.5;
+            var gn = c.createGain();
+            gn.gain.setValueAtTime(0.0001, t);
+            gn.gain.exponentialRampToValueAtTime(gN, t + 0.003);
+            gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.034);
+            src.connect(bp);
+            bp.connect(gn);
+            gn.connect(c.destination);
+            src.start(t);
+            src.stop(t + 0.05);
+
+            /* 2 — tiny brass ping */
+            var osc = c.createOscillator();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(fP, t);
+            var gp = c.createGain();
+            gp.gain.setValueAtTime(0.0001, t);
+            gp.gain.exponentialRampToValueAtTime(0.038, t + 0.004);
+            gp.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+            osc.connect(gp);
+            gp.connect(c.destination);
+            osc.start(t);
+            osc.stop(t + 0.07);
+
+            /* 3 — soft woody case thump */
+            var osc2 = c.createOscillator();
+            osc2.type = "sine";
+            osc2.frequency.setValueAtTime(fB, t);
+            osc2.frequency.exponentialRampToValueAtTime(fB * 0.72, t + 0.05);
+            var gb = c.createGain();
+            gb.gain.setValueAtTime(0.0001, t);
+            gb.gain.exponentialRampToValueAtTime(0.085, t + 0.006);
+            gb.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+            osc2.connect(gb);
+            gb.connect(c.destination);
+            osc2.start(t);
+            osc2.stop(t + 0.09);
+        } catch (e) {}
+    }
+
+    function updateTickAudio(tehranPseudoMs) {
+        var d = new Date(tehranPseudoMs);
+        var si = d.getUTCSeconds();
+        if (lastTickSec === -1) {
+            lastTickSec = si;
+            return;
+        }
+        if (si !== lastTickSec) {
+            lastTickSec = si;
+            playTick((si % 2) === 0);
+        }
+    }
+
+    function unlockAudio() {
+        ensureAudio();
+        updateSoundHint();
+    }
+
+    document.addEventListener("click", unlockAudio, false);
+    document.addEventListener("pointerdown", unlockAudio, false);
+    document.addEventListener("touchstart", unlockAudio, false);
+    document.addEventListener("keydown", function (e) {
+        var k = e.key || "";
+        if (k === "m" || k === "M" || e.keyCode === 77) {
+            soundOn = !soundOn;
+            updateSoundHint();
+        } else {
+            unlockAudio();
+        }
+    }, false);
 
     /* ============================================================
        BOOT
@@ -935,13 +1088,12 @@
     }, false);
 
     resize();
-    buildLightMap();
     buildGearTrain();
 
     loadSprites();
 
     function checkReady() {
-        if (bgReady && spritesReady) {
+        if (bgReady && spritesReady && glowReady) {
             window.__mantelReady = true;
             if (CAPTURE) renderFrame(0, Date.now());
         }
@@ -959,7 +1111,36 @@
         window.__mantelReady = false;
         if (CAPTURE) renderFrame(0, Date.now());
     };
-    bgImg.src = "bg_mantel.jpg";
+    bgImg.src = "bg_mantel_ext_day.jpg";
+
+    bgNightImg.onload = function () {
+        bgNightReady = true;
+    };
+    bgNightImg.onerror = function () {
+        bgNightReady = false;
+    };
+    bgNightImg.src = "bg_mantel_ext_night.jpg";
+
+    glowImg.onload = function () {
+        glowReady = true;
+        checkReady();
+    };
+    glowImg.onerror = function () {
+        glowReady = true;   /* fail open: just no glow sprite */
+        checkReady();
+    };
+    glowImg.src = "candle_glow.png";
+
+    sparkBlueImg.src = "flame_blue.png";
+    emberDotImg.src = "ember_dot.png";
+
+    /* try to start the AudioContext right away; if the TV/OS blocks it, the
+       first OK / click / touch resumes it */
+    if (!CAPTURE) {
+        ensureAudio();
+        updateSoundHint();
+        window.setTimeout(updateSoundHint, 400);
+    }
 
     /* capture / deterministic render API (used only for preview rendering) */
     window.__mantel = {
@@ -980,6 +1161,20 @@
                 gearBox: [GX0, GY0, GW, GH],
                 gears: GEARS,
                 crown: CROWN
+            };
+        },
+        nightMixAt: function (tehranPseudoMs) {
+            return getNightMix(tehranPseudoMs);
+        },
+        state: function (tehranPseudoMs) {
+            return {
+                nightMix: getNightMix(tehranPseudoMs),
+                modeForce: MODE_FORCE,
+                hourForce: HOUR_FORCE,
+                soundOn: soundOn,
+                audioState: actx ? actx.state : "none",
+                sceneFit: SCENE_FIT,
+                dpr: dpr, scale: scale, ox: ox, oy: oy
             };
         }
     };
