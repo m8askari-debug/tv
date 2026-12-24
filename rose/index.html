@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
 <title>ساعت رز | Rose Clock</title>
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
@@ -23,6 +24,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 <div id="world"></div>
 </div>
 <script>
+window.__roseErr = [];
+window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ " + String(l) + ":" + String(c)); };
 (function () {
     "use strict";
     var W = 1920, H = 1006;
