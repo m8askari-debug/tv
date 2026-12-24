@@ -885,6 +885,33 @@
     /* ============================================================
        FRAME RENDER
        ============================================================ */
+    var EDGE_EXT = 6000;   /* design px of edge-stretched backdrop for non-16:9 views */
+
+    function drawBackdrop(nightMix, stretchEdges) {
+        var ew = DESIGN_W + 2 * BG_PAD, eh = DESIGN_H + 2 * BG_PAD;
+        drawBackdropOne(bgImg, 1);
+        if (nightMix > 0 && bgNightReady) {
+            drawBackdropOne(bgNightImg, clamp(nightMix, 0, 1));
+        }
+
+        function drawBackdropOne(img, alpha) {
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(img, -BG_PAD, -BG_PAD, ew, eh);
+            if (stretchEdges) {
+                var iw = img.width, ih = img.height;
+                ctx.drawImage(img, 0, 0, 4, ih,
+                    -BG_PAD - EDGE_EXT, -BG_PAD, EDGE_EXT + 1, eh);
+                ctx.drawImage(img, iw - 4, 0, 4, ih,
+                    DESIGN_W + BG_PAD - 1, -BG_PAD, EDGE_EXT + 1, eh);
+                ctx.drawImage(img, 0, 0, iw, 4,
+                    -BG_PAD - EDGE_EXT, -BG_PAD - EDGE_EXT, ew + 2 * EDGE_EXT, EDGE_EXT + 1);
+                ctx.drawImage(img, 0, ih - 4, iw, 4,
+                    -BG_PAD - EDGE_EXT, DESIGN_H + BG_PAD - 1, ew + 2 * EDGE_EXT, EDGE_EXT + 1);
+            }
+            ctx.globalAlpha = 1;
+        }
+    }
+
     function renderFrame(tSec, tehranPseudoMs) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
@@ -894,31 +921,15 @@
 
         var nightMix = getNightMix(tehranPseudoMs);
 
-        /* non-16:9 viewports: fill the letterbox with the same painting (cover) */
-        if ((ox > 0.5 || oy > 0.5) && bgReady) {
-            var ew = DESIGN_W + 2 * BG_PAD, eh = DESIGN_H + 2 * BG_PAD;
-            var cs = Math.max(canvas.width / ew, canvas.height / eh);
-            var cdx = (canvas.width - ew * cs) / 2, cdy = (canvas.height - eh * cs) / 2;
-            ctx.drawImage(bgImg, cdx, cdy, ew * cs, eh * cs);
-            if (nightMix > 0 && bgNightReady) {
-                ctx.globalAlpha = clamp(nightMix, 0, 1);
-                ctx.drawImage(bgNightImg, cdx, cdy, ew * cs, eh * cs);
-                ctx.globalAlpha = 1;
-            }
-        }
-
         applyDesignTransform();
 
         if (bgReady) {
             /* backdrops are pre-extended by BG_PAD on every side with real painted
                oil-brush texture (AI outpaint, no blur) so the slightly smaller scene
-               sits inside the edge-to-edge full-bleed 1920x1080 frame */
-            ctx.drawImage(bgImg, -BG_PAD, -BG_PAD, DESIGN_W + 2 * BG_PAD, DESIGN_H + 2 * BG_PAD);
-            if (nightMix > 0 && bgNightReady) {
-                ctx.globalAlpha = clamp(nightMix, 0, 1);
-                ctx.drawImage(bgNightImg, -BG_PAD, -BG_PAD, DESIGN_W + 2 * BG_PAD, DESIGN_H + 2 * BG_PAD);
-                ctx.globalAlpha = 1;
-            }
+               sits inside an edge-to-edge full-bleed 1920x1080 frame.
+               On non-16:9 viewports the same backdrop is stretched outward from its own
+               outer 4 px so the letterbox matches pixel-for-pixel at the scene border. */
+            drawBackdrop(nightMix, (ox > 0.5 || oy > 0.5));
 
             var fl = flick(tSec);
 
