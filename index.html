@@ -57,7 +57,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     /* rotation speed (deg/s) — meshing pairs turn opposite with tooth ratios (N_ur=32,N_lr=28 ; N_llbig=30,N_llsmall=26) */
     var GEAR_SPIN = {"g_ll_small": -5.7692, "g_ll_big": 5.0, "g_ur_big": 6.0, "g_lr": -6.8571, "g_ul": -4.0, "inner_outer": 3.0, "inner_dark": -5.0, "inner_main": 2.0};
     /* draw order (bottom -> top) */
-    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses", "hero_l_full", "hero_l_half", "hero_r_full", "hero_r_half", "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss", "bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full", "butterfly"];
+    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses", "hero_l_half", "hero_l_full", "hero_r_half", "hero_r_full", "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss", "bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full", "butterfly"];
 
     var EL = {};
     var dialLitEl = null;
@@ -98,7 +98,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     (function buildSprites() {
         for (var i = 0; i < ORDER.length; i++) {
             makeSprite(ORDER[i]);
-            if (ORDER[i] === "hero_r_half") makeDialLit();
+            if (ORDER[i] === "hero_r_full") makeDialLit();
         }
         for (var k in GEAR_SPIN) {
             var el = EL[k];
