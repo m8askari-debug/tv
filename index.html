@@ -41,43 +41,17 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     var DEMO_BFLY = /[?&]demo=butterfly/.test(QS);
 
     /* ---------------- sprites layout (design space 1920 x 1006) ---------------- */
-    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 244, "h": 244}, "g_ll_big": {"x": 445, "y": 518, "w": 252, "h": 249}, "g_ll_small": {"x": 601, "y": 652, "w": 215, "h": 216}, "g_ur_big": {"x": 1156, "y": 165, "w": 314, "h": 314}, "g_lr": {"x": 1299, "y": 405, "w": 263, "h": 263}, "inner_main": {"x": 845, "y": 349, "w": 256, "h": 256}, "inner_dark": {"x": 874, "y": 378, "w": 198, "h": 198}, "inner_outer": {"x": 806, "y": 309, "w": 335, "h": 335}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_petals0": {"x": 500, "y": 58, "w": 113, "h": 117}, "fg_petals1": {"x": 396, "y": 237, "w": 286, "h": 351}, "fg_petals2": {"x": 1288, "y": 496, "w": 282, "h": 287}, "fg_petals3": {"x": 1621, "y": 571, "w": 110, "h": 87}, "fg_scroll": {"x": 756, "y": 781, "w": 99, "h": 99}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}};
-    var SPRITE_FILE = {
-        hand_hour: "hand_hour.png", hand_minute: "hand_minute.png", hand_second: "hand_second.png",
-        g_ul: "g_ul.png", g_ll_big: "g_ll_big.png", g_ll_small: "g_ll_small.png", g_ur_big: "g_ur_big.png", g_lr: "g_lr.png",
-        inner_main: "inner_main.png", inner_dark: "inner_dark.png", inner_outer: "inner_outer.png", boss: "boss.png",
-        fg_petals0: "fg_petals0.png", fg_petals1: "fg_petals1.png", fg_petals2: "fg_petals2.png", fg_petals3: "fg_petals3.png",
-        fg_scroll: "fg_scroll.png", butterfly: "butterfly.png",
-        bloom_bud_tl_half: "bloom_bud_tl_half.png", bloom_bud_tl_full: "bloom_bud_tl_full.png",
-        bloom_bud_r_half: "bloom_bud_r_half.png", bloom_bud_r_full: "bloom_bud_r_full.png"
-    };
-    var PIVOT = {
-        hand_hour: [976.5, 479.2], hand_minute: [976.5, 479.2], hand_second: [976.5, 479.2], boss: [976.5, 479.2],
-        inner_main: [972.9, 476.1], inner_dark: [972.9, 476.1], inner_outer: [972.9, 476.1],
-        g_ul: [676.5, 236.5], g_ll_big: [570.5, 640.5], g_ll_small: [707.5, 759.5], g_ur_big: [1312.5, 321.5], g_lr: [1430.0, 536.0]
-    };
+    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 243, "h": 243}, "g_ll_big": {"x": 445, "y": 515, "w": 251, "h": 251}, "g_ll_small": {"x": 600, "y": 653, "w": 215, "h": 213}, "g_ur_big": {"x": 1156, "y": 165, "w": 313, "h": 313}, "g_lr": {"x": 1299, "y": 405, "w": 262, "h": 262}, "inner_main": {"x": 851, "y": 355, "w": 248, "h": 248}, "inner_dark": {"x": 871, "y": 375, "w": 208, "h": 208}, "inner_outer": {"x": 814, "y": 318, "w": 322, "h": 322}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_clock_and_roses": {"x": 455, "y": 105, "w": 1089, "h": 745}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}};
+    var SPRITE_FILE = {"hand_hour": "hand_hour.png", "hand_minute": "hand_minute.png", "hand_second": "hand_second.png", "g_ul": "g_ul.png", "g_ll_big": "g_ll_big.png", "g_ll_small": "g_ll_small.png", "g_ur_big": "g_ur_big.png", "g_lr": "g_lr.png", "inner_main": "inner_main.png", "inner_dark": "inner_dark.png", "inner_outer": "inner_outer.png", "boss": "boss.png", "fg_clock_and_roses": "fg_clock_and_roses.png", "butterfly": "butterfly.png", "bloom_bud_tl_half": "bloom_bud_tl_half.png", "bloom_bud_tl_full": "bloom_bud_tl_full.png", "bloom_bud_r_half": "bloom_bud_r_half.png", "bloom_bud_r_full": "bloom_bud_r_full.png"};
+    var PIVOT = {"hand_hour": [976.5, 479.2], "hand_minute": [976.5, 479.2], "hand_second": [976.5, 479.2], "boss": [976.5, 479.2], "g_ul": [676.5, 236.5], "g_ll_big": [570.5, 640.5], "g_ll_small": [707.5, 759.5], "g_ur_big": [1312.5, 321.5], "g_lr": [1430.0, 536.0], "inner_main": [975.0, 478.8], "inner_dark": [975.0, 478.8], "inner_outer": [975.0, 478.8]};
     var REF_HOUR = 305.57, REF_MINUTE = 58.55, REF_SECOND = 217.91;
     var BFLY_BODY = [173, 233];      /* butterfly body centre inside its sprite box */
     var BFLY_REST_HEADING = 331;     /* painted heading in degrees clockwise from 12 */
 
-    /* rotation speed (deg/s) — meshing pairs turn opposite with tooth-count ratio (N_ur=32,N_lr=31 ; N_llbig=30,N_llsmall=30) */
-    var GEAR_SPIN = {
-        g_ll_small: -5.0 * 30 / 30,   /* ccw — meshes with g_ll_big */
-        g_ll_big:   5.0 * 30 / 30,    /* cw */
-        g_ur_big:   6.0,              /* cw  (32 teeth) */
-        g_lr:      -6.0 * 32 / 31,    /* ccw (31 teeth) */
-        g_ul:      -4.0,
-        inner_outer: 3.0,
-        inner_dark: -5.0,
-        inner_main:  2.0
-    };
+    /* rotation speed (deg/s) — meshing pairs turn opposite with tooth ratios (N_ur=32,N_lr=28 ; N_llbig=30,N_llsmall=26) */
+    var GEAR_SPIN = {"g_ll_small": -5.7692, "g_ll_big": 5.0, "g_ur_big": 6.0, "g_lr": -6.8571, "g_ul": -4.0, "inner_outer": 3.0, "inner_dark": -5.0, "inner_main": 2.0};
     /* draw order (bottom -> top) */
-    var ORDER = ["g_ll_small","g_ll_big","g_ur_big","g_lr","g_ul",
-                 "fg_petals0","fg_petals1","fg_petals2","fg_petals3","fg_scroll",
-                 "bloom_bud_tl_half","bloom_bud_tl_full","bloom_bud_r_half","bloom_bud_r_full",
-                 "inner_outer","inner_dark","inner_main",
-                 "hand_hour","hand_minute","hand_second","boss",
-                 "butterfly"];
+    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses", "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss", "bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full", "butterfly"];
 
     var EL = {};
     function makeSprite(name) {
