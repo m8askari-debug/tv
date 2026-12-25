@@ -256,7 +256,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         forceShift = forceAnchor - (Date.now() + offsetMs);
     }
     var _origSet = setTehranMsAtServer;
-    setTehranMsAtServer = function (v) { _origSet(v); shiftForSync(); };
+    setTehranMsAtServer = function (v) { _origSet(v); shiftForSync(); lastFrameStep = null; };   /* one-time offset fix: re-anchor without animating */
 
     function tehranNow() { return new Date(Date.now() + offsetMs + forceShift); }
 
@@ -348,58 +348,87 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         if (window.__rose) window.__rose.nightAmount = amt;
     }
 
-    /* ---------------- clock hands ---------------- */
-    function rotateTo(el, deg) {
-        el.style.webkitTransform = "rotate(" + deg.toFixed(2) + "deg)";
-        el.style.transform = "rotate(" + deg.toFixed(2) + "deg)";
+    /* ---------------- clock hands (smooth continuous sweep) ---------------- */
+    function rotateTo(el, deg, nd) {
+        var t = deg.toFixed(nd === undefined ? 2 : nd);
+        el.style.webkitTransform = "rotate(" + t + "deg)";
+        el.style.transform = "rotate(" + t + "deg)";
     }
-    var OVERSHOOT = 0.55;
-    var lastSecond = -1;
-    function updateHands(s) {
-        var d = tehranNow();
-        var h = d.getUTCHours(), mi = d.getUTCMinutes(), sec = d.getUTCSeconds();
+    function updateHands(nowMs) {
+        var d = new Date(nowMs);
+        var h = d.getUTCHours(), mi = d.getUTCMinutes();
+        var sec = d.getUTCSeconds() + d.getUTCMilliseconds() / 1000;
         var hourAng = (h % 12) * 30 + mi * 0.5 + sec * (0.5 / 60);
         var minAng = mi * 6 + sec * 0.1;
-        rotateTo(EL.hand_hour, hourAng - REF_HOUR);
-        rotateTo(EL.hand_minute, minAng - REF_MINUTE);
-        return sec;
+        rotateTo(EL.hand_hour, hourAng - REF_HOUR, 3);
+        rotateTo(EL.hand_minute, minAng - REF_MINUTE, 3);
     }
 
-    /* ---------------- stepped gear escapement (synced to the second tick) ---------------- */
-    var gearFirst = true;
-    var gearSettleTimers = {};
-    function gearTick() {
-        var secAbs = Math.floor((Date.now() + offsetMs + forceShift) / 1000);
-        var t = secAbs % 200000;
-        for (var i = 0; i < GEAR_KEYS.length; i++) {
-            var g = GEAR_KEYS[i];
-            var el = EL[g];
-            var st = GEAR_STEP[g];
-            var ang = st * t;
-            var ov = Math.abs(st) * 0.09; if (ov < 0.35) ov = 0.35;
-            var sign = st >= 0 ? 1 : -1;
-            if (gearFirst) {
-                el.style.webkitTransition = "none";
-                el.style.transition = "none";
-                el.style.webkitTransform = "rotate(" + ang.toFixed(3) + "deg)";
-                el.style.transform = "rotate(" + ang.toFixed(3) + "deg)";
-                continue;
-            }
-            (function (el2, ang2, ov2, sign2, g2) {
-                el2.style.webkitTransition = "transform 82ms cubic-bezier(0.22,0.82,0.38,1)";
-                el2.style.transition = "transform 82ms cubic-bezier(0.22,0.82,0.38,1)";
-                el2.style.webkitTransform = "rotate(" + (ang2 + sign2 * ov2).toFixed(3) + "deg)";
-                el2.style.transform = "rotate(" + (ang2 + sign2 * ov2).toFixed(3) + "deg)";
-                if (gearSettleTimers[g2]) window.clearTimeout(gearSettleTimers[g2]);
-                gearSettleTimers[g2] = window.setTimeout(function () {
-                    el2.style.webkitTransition = "transform 95ms ease-out";
-                    el2.style.transition = "transform 95ms ease-out";
-                    el2.style.webkitTransform = "rotate(" + ang2.toFixed(3) + "deg)";
-                    el2.style.transform = "rotate(" + ang2.toFixed(3) + "deg)";
-                }, 84);
-            }(el, ang, ov, sign, g));
+    /* ---------------- weighty forward-only mechanical escapement ----------------
+       One "tick" per integer second: the second hand and every linked gear advance
+       exactly one step (GEAR_STEP degrees, alternating direction by tooth count) and
+       ease OUT into the new tooth position. Position is strictly monotonic: it never
+       passes the mark and never springs back. Angles are derived from a monotonic step
+       counter (seconds since start) rather than a modulo of wall-clock seconds, so the
+       59 -> 00 minute rollover, hour/day rollover and the one-time Iran-time correction
+       can never produce a backwards spin. Driven by requestAnimationFrame against
+       wall-clock time, so slow TV panels (15-30 fps) still glide through the same curve. */
+    var TICK_MS = 150;                  /* forward travel per tick (ease-out, zero overshoot) */
+    var tickBaseStep = Math.floor((Date.now() + offsetMs + forceShift) / 1000);
+    var tickSec0 = ((tickBaseStep % 60) + 60) % 60;   /* wall-clock second at start: aligns the hand, never wraps */
+    var lastFrameStep = null;
+    var lastTickDone = -1;
+    var lastSecAng = null;
+    var lastGearAng = {};
+    var lastHM = -1e15;
+    var lastEscPos = 0;
+    function easeTick(u) {
+        if (u <= 0) return 0;
+        if (u >= 1) return 1;
+        var v = 1 - u;
+        return 1 - v * v * v * v;      /* ease-out quart: crisp release, weighty settle, 0..1 only */
+    }
+    function frameStep(now) {
+        var nowMs = now + offsetMs + forceShift;
+        var step = Math.floor(nowMs / 1000);
+        var phase = nowMs - step * 1000;
+        var k = step - tickBaseStep;                       /* monotonic integer tick counter */
+        var snap = (lastFrameStep === null) || (step < lastFrameStep) || (step > lastFrameStep + 1);
+        var e = snap ? 1 : easeTick(phase / TICK_MS);
+        var pos = (k - 1) + e;                             /* fractional tick position, non-decreasing */
+        lastEscPos = pos;
+        var i, g, ga, prev;
+        var sa = (k - 1 + e + tickSec0) * 6;               /* absolute second-of-minute angle, monotonic */
+        if (lastSecAng === null || Math.abs(sa - lastSecAng) > 0.0004) {
+            lastSecAng = sa;
+            rotateTo(EL.hand_second, sa - REF_SECOND, 3);
         }
-        gearFirst = false;
+        for (i = 0; i < GEAR_KEYS.length; i++) {
+            g = GEAR_KEYS[i];
+            ga = pos * GEAR_STEP[g];
+            prev = lastGearAng[g];
+            if (prev === undefined || Math.abs(ga - prev) > 0.0004) {
+                lastGearAng[g] = ga;
+                rotateTo(EL[g], ga, 3);
+            }
+        }
+        if (snap || nowMs - lastHM >= 150 || nowMs < lastHM) {
+            lastHM = nowMs;
+            updateHands(nowMs);
+        }
+        if (step !== lastTickDone) {
+            lastTickDone = step;
+            updateBloom();
+            updateNight();
+            maybeHalfHour();
+        }
+        lastFrameStep = step;
+    }
+    function animLoop() {
+        frameStep(Date.now());
+        if (window.requestAnimationFrame) window.requestAnimationFrame(animLoop);
+        else if (window.webkitRequestAnimationFrame) window.webkitRequestAnimationFrame(animLoop);
+        else window.setTimeout(animLoop, 40);
     }
 
     /* ---------------- rose bloom schedule ----------------
@@ -461,35 +490,6 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         demoRaf = window.requestAnimationFrame ? window.requestAnimationFrame(demoBloomStep) : window.webkitRequestAnimationFrame(demoBloomStep);
     }
 
-    function tickSecond(force) {
-        var d = tehranNow();
-        var sec = d.getUTCSeconds();
-        var ang = sec * 6 - REF_SECOND;
-        var e = EL.hand_second;
-        e.style.webkitTransition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
-        e.style.transition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
-        e.style.webkitTransform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
-        e.style.transform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
-        window.setTimeout(function () {
-            e.style.webkitTransition = "transform 95ms ease-out";
-            e.style.transition = "transform 95ms ease-out";
-            e.style.webkitTransform = "rotate(" + ang.toFixed(2) + "deg)";
-            e.style.transform = "rotate(" + ang.toFixed(2) + "deg)";
-        }, 88);
-        lastSecond = sec;
-        updateHands();
-        gearTick();
-        updateBloom();
-        updateNight();
-        maybeHalfHour();
-    }
-    var tickTimer = null;
-    function scheduleTick() {
-        var now = Date.now();
-        var d = new Date(now + offsetMs + forceShift);
-        var ms = d.getUTCMilliseconds();
-        tickTimer = window.setTimeout(function () { tickSecond(); scheduleTick(); }, (1000 - ms) + 8);
-    }
 
     /* ---------------- butterfly ---------------- */
     var PERCHES = [
@@ -629,10 +629,15 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         roses: ROSES,
         demoBloom: DEMO_BLOOM,
         nightAmount: 0,
-        bloom: 0
+        bloom: 0,
+        tickMs: TICK_MS,
+        getEscapement: function () {
+            var out = { step: lastFrameStep, pos: lastEscPos, sec: lastSecAng, gears: {} };
+            for (var q = 0; q < GEAR_KEYS.length; q++) out.gears[GEAR_KEYS[q]] = lastGearAng[GEAR_KEYS[q]];
+            return out;
+        }
     };
-    tickSecond();
-    scheduleTick();
+    animLoop();
     if (DEMO_BLOOM) { demoT0 = Date.now(); demoRaf = window.requestAnimationFrame(demoBloomStep); }
     window.__roseReady = true;
     if (DEMO_BFLY) { window.setTimeout(triggerButterfly, 600); }
