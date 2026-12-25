@@ -11,13 +11,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 #bgimg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;}
 #world{position:absolute;left:0;top:0;width:1920px;height:1006px;transform-origin:0 0;-webkit-transform-origin:0 0;}
 .spr{position:absolute;display:block;border:0;pointer-events:none;-webkit-user-select:none;user-select:none;}
+.gone{display:none;}
 #dialLit{position:absolute;left:630px;top:136px;width:684px;height:684px;display:block;border:0;pointer-events:none;-webkit-user-select:none;user-select:none;opacity:0;}
 #nightVignette{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;background:-webkit-radial-gradient(50.6% 47.5%, circle, rgba(8,12,28,0) 0%, rgba(8,12,28,0) 18vw, rgba(6,9,26,0.14) 32vw, rgba(4,6,20,0.36) 46vw, rgba(2,3,12,0.60) 60vw);background:radial-gradient(circle at 50.6% 47.5%, rgba(8,12,28,0) 0%, rgba(8,12,28,0) 18vw, rgba(6,9,26,0.14) 32vw, rgba(4,6,20,0.36) 46vw, rgba(2,3,12,0.60) 60vw);}
-.spin{will-change:transform;}
-@-webkit-keyframes spin{from{-webkit-transform:rotate(0deg);}to{-webkit-transform:rotate(360deg);}}
-@keyframes spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
-@-webkit-keyframes spinrev{from{-webkit-transform:rotate(0deg);}to{-webkit-transform:rotate(-360deg);}}
-@keyframes spinrev{from{transform:rotate(0deg);}to{transform:rotate(-360deg);}}
 </style>
 </head>
 <body>
@@ -42,27 +38,83 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         if (mm) { var hv = parseFloat(mm[1]); if (isFinite(hv)) HOUR_FORCE = ((hv % 24) + 24) % 24; }
     }());
     var DEMO_BFLY = /[?&]demo=butterfly/.test(QS);
+    var DEMO_BLOOM = /[?&]demo=bloom/.test(QS);
+    var DEMO_BLOOM_MS = 12000;
     var MODE_FORCE = -1;             /* ?mode=night -> 1, ?mode=day -> 0 */
     if (/[?&]mode=night(?:&|$)/i.test(QS)) MODE_FORCE = 1;
     else if (/[?&]mode=day(?:&|$)/i.test(QS)) MODE_FORCE = 0;
+    else if (DEMO_BLOOM) MODE_FORCE = 0;   /* bloom demo keeps day lighting */
 
     /* ---------------- sprites layout (design space 1920 x 1006) ---------------- */
-    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 243, "h": 243}, "g_ll_big": {"x": 445, "y": 515, "w": 251, "h": 251}, "g_ll_small": {"x": 600, "y": 653, "w": 215, "h": 213}, "g_ur_big": {"x": 1156, "y": 165, "w": 313, "h": 313}, "g_lr": {"x": 1299, "y": 405, "w": 262, "h": 262}, "inner_main": {"x": 851, "y": 355, "w": 248, "h": 248}, "inner_dark": {"x": 871, "y": 375, "w": 208, "h": 208}, "inner_outer": {"x": 814, "y": 318, "w": 322, "h": 322}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_clock_and_roses": {"x": 455, "y": 105, "w": 1089, "h": 745}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}, "hero_l_full": {"x": 324, "y": 235, "w": 346, "h": 358}, "hero_l_half": {"x": 362, "y": 308, "w": 233, "h": 196}, "hero_r_full": {"x": 1281, "y": 518, "w": 296, "h": 271}, "hero_r_half": {"x": 1304, "y": 546, "w": 224, "h": 191}};
-    var SPRITE_FILE = {"hand_hour": "hand_hour.png", "hand_minute": "hand_minute.png", "hand_second": "hand_second.png", "g_ul": "g_ul.png", "g_ll_big": "g_ll_big.png", "g_ll_small": "g_ll_small.png", "g_ur_big": "g_ur_big.png", "g_lr": "g_lr.png", "inner_main": "inner_main.png", "inner_dark": "inner_dark.png", "inner_outer": "inner_outer.png", "boss": "boss.png", "fg_clock_and_roses": "fg_clock_and_roses.png", "butterfly": "butterfly.png", "bloom_bud_tl_half": "bloom_bud_tl_half.png", "bloom_bud_tl_full": "bloom_bud_tl_full.png", "bloom_bud_r_half": "bloom_bud_r_half.png", "bloom_bud_r_full": "bloom_bud_r_full.png", "hero_l_full": "hero_l_full.png", "hero_l_half": "hero_l_half.png", "hero_r_full": "hero_r_full.png", "hero_r_half": "hero_r_half.png"};
-    var PIVOT = {"hand_hour": [976.5, 479.2], "hand_minute": [976.5, 479.2], "hand_second": [976.5, 479.2], "boss": [976.5, 479.2], "g_ul": [676.5, 236.5], "g_ll_big": [570.5, 640.5], "g_ll_small": [707.5, 759.5], "g_ur_big": [1312.5, 321.5], "g_lr": [1430.0, 536.0], "inner_main": [975.0, 478.8], "inner_dark": [975.0, 478.8], "inner_outer": [975.0, 478.8]};
+    var BOX = {
+        "hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148},
+        "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156},
+        "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133},
+        "g_ul": {"x": 555, "y": 115, "w": 243, "h": 243},
+        "g_ll_big": {"x": 445, "y": 515, "w": 251, "h": 251},
+        "g_ll_small": {"x": 600, "y": 653, "w": 215, "h": 213},
+        "g_ur_big": {"x": 1156, "y": 165, "w": 313, "h": 313},
+        "g_lr": {"x": 1299, "y": 405, "w": 262, "h": 262},
+        "inner_main": {"x": 851, "y": 355, "w": 248, "h": 248},
+        "inner_dark": {"x": 871, "y": 375, "w": 208, "h": 208},
+        "inner_outer": {"x": 814, "y": 318, "w": 322, "h": 322},
+        "boss": {"x": 952, "y": 454, "w": 50, "h": 51},
+        "fg_clock_and_roses": {"x": 455, "y": 105, "w": 1089, "h": 745},
+        "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371},
+        "rl_k0": {"x": 398, "y": 297, "w": 170, "h": 188},
+        "rl_k1": {"x": 390, "y": 291, "w": 210, "h": 197},
+        "rl_k2": {"x": 371, "y": 287, "w": 238, "h": 204},
+        "rl_k3": {"x": 337, "y": 247, "w": 317, "h": 335},
+        "rl_k4": {"x": 324, "y": 235, "w": 346, "h": 358},
+        "rr_k0": {"x": 1346, "y": 560, "w": 170, "h": 174},
+        "rr_k1": {"x": 1319, "y": 547, "w": 206, "h": 192},
+        "rr_k2": {"x": 1283, "y": 534, "w": 293, "h": 214},
+        "rr_k3": {"x": 1297, "y": 522, "w": 264, "h": 256},
+        "rr_k4": {"x": 1281, "y": 518, "w": 296, "h": 271},
+        "tl_k0": {"x": 501, "y": 57, "w": 108, "h": 114},
+        "tl_k1": {"x": 500, "y": 76, "w": 119, "h": 115},
+        "tl_k2": {"x": 474, "y": 66, "w": 156, "h": 128},
+        "fr_k0": {"x": 1635, "y": 565, "w": 115, "h": 91},
+        "fr_k1": {"x": 1624, "y": 557, "w": 106, "h": 100},
+        "fr_k2": {"x": 1601, "y": 551, "w": 137, "h": 133}
+    };
+    var SPRITE_FILE = {
+        "hand_hour": "hand_hour.png", "hand_minute": "hand_minute.png", "hand_second": "hand_second.png",
+        "g_ul": "g_ul.png", "g_ll_big": "g_ll_big.png", "g_ll_small": "g_ll_small.png", "g_ur_big": "g_ur_big.png", "g_lr": "g_lr.png",
+        "inner_main": "inner_main.png", "inner_dark": "inner_dark.png", "inner_outer": "inner_outer.png", "boss": "boss.png",
+        "fg_clock_and_roses": "fg_clock_and_roses.png", "butterfly": "butterfly.png"
+    };
+    var PIVOT = {"hand_hour": [976.5, 479.2], "hand_minute": [976.5, 479.2], "hand_second": [976.5, 479.2], "boss": [976.5, 479.2],
+        "g_ul": [676.5, 236.5], "g_ll_big": [570.5, 640.5], "g_ll_small": [707.5, 759.5], "g_ur_big": [1312.5, 321.5], "g_lr": [1430.0, 536.0],
+        "inner_main": [975.0, 478.8], "inner_dark": [975.0, 478.8], "inner_outer": [975.0, 478.8]};
     var REF_HOUR = 305.57, REF_MINUTE = 58.55, REF_SECOND = 217.91;
-    var BFLY_BODY = [173, 233];      /* butterfly body centre inside its sprite box */
-    var BFLY_REST_HEADING = 331;     /* painted heading in degrees clockwise from 12 */
+    var BFLY_BODY = [173, 233];
+    var BFLY_REST_HEADING = 331;
 
-    /* rotation speed (deg/s) — meshing pairs turn opposite with tooth ratios (N_ur=32,N_lr=28 ; N_llbig=30,N_llsmall=26) */
-    var GEAR_SPIN = {"g_ll_small": -5.7692, "g_ll_big": 5.0, "g_ur_big": 6.0, "g_lr": -6.8571, "g_ul": -4.0, "inner_outer": 3.0, "inner_dark": -5.0, "inner_main": 2.0};
+    /* ---------------- rose bloom rigs: 5 (hero) / 3 (small) opaque keyframes, ZERO opacity fading ---------------- */
+    var ROSES = [
+        { f: ["rl_k0", "rl_k1", "rl_k2", "rl_k3", "rl_k4"], c: [0, 0.12, 0.30, 0.52, 0.76], piv: [494, 396], rot: -7, R: [82.36, 91.41, 98.6, 143.17, 153.69], hero: 1 },
+        { f: ["rr_k0", "rr_k1", "rr_k2", "rr_k3", "rr_k4"], c: [0, 0.12, 0.30, 0.52, 0.76], piv: [1422, 645], rot: -7, R: [82.06, 90.53, 114.15, 110.94, 120.31], hero: 1 },
+        { f: ["tl_k0", "tl_k1", "tl_k2"], c: [0, 0.16, 0.46], piv: [553, 116], rot: -9, R: [49.53, 50.37, 63.36], hero: 0 },
+        { f: ["fr_k0", "fr_k1", "fr_k2"], c: [0, 0.16, 0.46], piv: [1684, 612], rot: -9, R: [42.24, 44.32, 59.56], hero: 0 }
+    ];
+
     /* draw order (bottom -> top) */
-    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses", "hero_l_half", "hero_l_full", "hero_r_half", "hero_r_full", "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss", "bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full", "butterfly"];
+    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses",
+        "rl_k0", "rl_k1", "rl_k2", "rl_k3", "rl_k4", "rr_k0", "rr_k1", "rr_k2", "rr_k3", "rr_k4",
+        "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss",
+        "tl_k0", "tl_k1", "tl_k2", "fr_k0", "fr_k1", "fr_k2", "butterfly"];
+
+    /* stepped mechanical gear train (deg per second; 1 tooth per second on the 30-tooth inner escapement wheel)
+       meshing pairs turn opposite with tooth ratios: ur32/lr28 (+6 / -6.857) ; llbig30/llsmall26 (+5 / -5.769) ;
+       inner 30:28:48 -> inner_main +12 (1 tooth/s) -> inner_dark -12.857 -> inner_outer +7.5 */
+    var GEAR_STEP = {"g_ll_small": -5.7692, "g_ll_big": 5.0, "g_ur_big": 6.0, "g_lr": -6.8571, "g_ul": -4.0,
+        "inner_outer": 7.5, "inner_dark": -12.8571, "inner_main": 12.0};
+    var GEAR_KEYS = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "inner_outer", "inner_dark", "inner_main"];
 
     var EL = {};
     var dialLitEl = null;
     function makeDialLit() {
-        /* Compact dial-only copy of the FG (rose petals excluded) keeps the face readable at night. */
         var im = document.createElement("img");
         im.id = "dialLit";
         im.src = "dial_lit.png";
@@ -97,20 +149,30 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     }
     (function buildSprites() {
         for (var i = 0; i < ORDER.length; i++) {
-            makeSprite(ORDER[i]);
-            if (ORDER[i] === "hero_r_full") makeDialLit();
+            var nm = ORDER[i];
+            if (nm.indexOf("_k") > 0) {
+                /* rose keyframe sprite */
+                BOX[nm] = BOX[nm]; /* already filled */
+                SPRITE_FILE[nm] = nm + ".png";
+                makeSprite(nm);
+                EL[nm].style.display = "none";
+            } else {
+                makeSprite(nm);
+                if (nm === "fg_clock_and_roses") makeDialLit();
+            }
         }
-        for (var k in GEAR_SPIN) {
-            var el = EL[k];
-            var sp = GEAR_SPIN[k];
-            var dur = 360 / Math.abs(sp);
-            el.style.webkitAnimation = (sp > 0 ? "spin " : "spinrev ") + dur.toFixed(1) + "s linear infinite";
-            el.style.animation = (sp > 0 ? "spin " : "spinrev ") + dur.toFixed(1) + "s linear infinite";
+        /* set rose pivot origins */
+        for (var r = 0; r < ROSES.length; r++) {
+            var ro = ROSES[r];
+            for (var k = 0; k < ro.f.length; k++) {
+                var el = EL[ro.f[k]];
+                var bb = BOX[ro.f[k]];
+                var ox = (ro.piv[0] - bb.x) + "px " + (ro.piv[1] - bb.y) + "px";
+                el.style.transformOrigin = ox;
+                el.style.webkitTransformOrigin = ox;
+            }
         }
-        EL.bloom_bud_tl_half.style.opacity = "0"; EL.bloom_bud_tl_full.style.opacity = "0";
-        EL.bloom_bud_r_half.style.opacity = "0";  EL.bloom_bud_r_full.style.opacity = "0";
-        EL.hero_l_half.style.opacity = "0"; EL.hero_l_full.style.opacity = "0";
-        EL.hero_r_half.style.opacity = "0"; EL.hero_r_full.style.opacity = "0";
+        EL.butterfly.style.opacity = "0";
     }());
 
     /* ---------------- view fit ---------------- */
@@ -124,12 +186,12 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     layout();
 
     /* ---------------- one-time official Iran time sync ---------------- */
-    var offsetMs = 12600000;         /* fallback: client clock +03:30 */
+    var offsetMs = 12600000;
     var timeSynced = false;
     var syncStarted = Date.now();
     function setTehranMsAtServer(tehranMsAtServer) {
         var finished = Date.now();
-        offsetMs = tehranMsAtServer - (syncStarted + (finished - syncStarted) * 0.5) - 0; /* midpoint */
+        offsetMs = tehranMsAtServer - (syncStarted + (finished - syncStarted) * 0.5) - 0;
         timeSynced = true;
     }
     function trySync() {
@@ -181,7 +243,6 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     }
     trySync();
 
-    /* optional preview hour: freeze a virtual Tehran time at hour:30:00 */
     var forceShift = 0;
     var forceAnchor = null;
     (function () {
@@ -189,20 +250,17 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         var t = new Date(Date.now() + offsetMs);
         forceAnchor = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), Math.floor(HOUR_FORCE), 30, 0, 0);
         forceShift = forceAnchor - (Date.now() + offsetMs);
-        /* if the sync lands later, keep the virtual wall-clock anchored to the same absolute fields */
     }());
     function shiftForSync() {
         if (HOUR_FORCE < 0) return;
         forceShift = forceAnchor - (Date.now() + offsetMs);
     }
-    /* re-anchor preview hour once the official sync arrives */
     var _origSet = setTehranMsAtServer;
     setTehranMsAtServer = function (v) { _origSet(v); shiftForSync(); };
 
     function tehranNow() { return new Date(Date.now() + offsetMs + forceShift); }
 
-    /* ---------------- automatic night mode (Asia/Tehran) ----------------
-       day: 06:30 - 22:30 | dusk fade: 22:30 - 23:00 | night: 23:00 - 05:30 | dawn fade: 05:30 - 06:30 */
+    /* ---------------- automatic night mode (Asia/Tehran) ---------------- */
     function nightAmountAtHour(hf) {
         var h = ((hf % 24) + 24) % 24;
         if (h >= 22.5 && h < 23.0) return ease((h - 22.5) / 0.5);
@@ -216,9 +274,16 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     var vigEl = document.getElementById("nightVignette");
     var OUTER_GEARS = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul"];
     var INNER_GEARS = ["inner_outer", "inner_dark", "inner_main"];
-    var BLOOM_SPRITES = ["bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full"];
-    var HERO_SPRITES = ["hero_l_full", "hero_l_half", "hero_r_full", "hero_r_half"];
     var HAND_SPRITES = ["hand_hour", "hand_minute", "hand_second"];
+    var HERO_FRAMES = [], SMALL_FRAMES = [];
+    (function () {
+        var r, k;
+        for (r = 0; r < ROSES.length; r++) {
+            for (k = 0; k < ROSES[r].f.length; k++) {
+                if (ROSES[r].hero) HERO_FRAMES.push(ROSES[r].f[k]); else SMALL_FRAMES.push(ROSES[r].f[k]);
+            }
+        }
+    }());
     function setFlt(el, css) {
         if (!el) return;
         el.style.webkitFilter = css;
@@ -233,8 +298,8 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
             var z0;
             for (z0 = 0; z0 < OUTER_GEARS.length; z0++) setFlt(EL[OUTER_GEARS[z0]], "none");
             for (z0 = 0; z0 < INNER_GEARS.length; z0++) setFlt(EL[INNER_GEARS[z0]], "none");
-            for (z0 = 0; z0 < BLOOM_SPRITES.length; z0++) setFlt(EL[BLOOM_SPRITES[z0]], "none");
-            for (z0 = 0; z0 < HERO_SPRITES.length; z0++) setFlt(EL[HERO_SPRITES[z0]], "none");
+            for (z0 = 0; z0 < SMALL_FRAMES.length; z0++) setFlt(EL[SMALL_FRAMES[z0]], "none");
+            for (z0 = 0; z0 < HERO_FRAMES.length; z0++) setFlt(EL[HERO_FRAMES[z0]], "none");
             for (z0 = 0; z0 < HAND_SPRITES.length; z0++) setFlt(EL[HAND_SPRITES[z0]], "none");
             setFlt(EL.boss, "none");
             if (dialLitEl) { dialLitEl.style.opacity = "0"; setFlt(dialLitEl, "none"); }
@@ -250,11 +315,11 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         for (i = 0; i < INNER_GEARS.length; i++) {
             setFlt(EL[INNER_GEARS[i]], "brightness(" + mix(1, 0.82, n).toFixed(4) + ") saturate(" + mix(1, 0.92, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ")");
         }
-        for (i = 0; i < BLOOM_SPRITES.length; i++) {
-            setFlt(EL[BLOOM_SPRITES[i]], "brightness(" + mix(1, 0.55, n).toFixed(4) + ") saturate(" + mix(1, 0.75, n).toFixed(4) + ")");
+        for (i = 0; i < SMALL_FRAMES.length; i++) {
+            setFlt(EL[SMALL_FRAMES[i]], "brightness(" + mix(1, 0.55, n).toFixed(4) + ") saturate(" + mix(1, 0.75, n).toFixed(4) + ")");
         }
-        for (i = 0; i < HERO_SPRITES.length; i++) {
-            setFlt(EL[HERO_SPRITES[i]], "brightness(" + mix(1, 0.49, n).toFixed(4) + ") saturate(" + mix(1, 0.72, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
+        for (i = 0; i < HERO_FRAMES.length; i++) {
+            setFlt(EL[HERO_FRAMES[i]], "brightness(" + mix(1, 0.49, n).toFixed(4) + ") saturate(" + mix(1, 0.72, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
         }
         for (i = 0; i < HAND_SPRITES.length; i++) {
             setFlt(EL[HAND_SPRITES[i]], "brightness(" + mix(1, 1.08, n).toFixed(4) + ") saturate(" + mix(1, 1.03, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ") sepia(" + mix(0, 0.06, n).toFixed(4) + ")");
@@ -288,7 +353,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         el.style.webkitTransform = "rotate(" + deg.toFixed(2) + "deg)";
         el.style.transform = "rotate(" + deg.toFixed(2) + "deg)";
     }
-    var OVERSHOOT = 0.55;   /* degrees kick before the mechanical settle */
+    var OVERSHOOT = 0.55;
     var lastSecond = -1;
     function updateHands(s) {
         var d = tehranNow();
@@ -299,12 +364,108 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         rotateTo(EL.hand_minute, minAng - REF_MINUTE);
         return sec;
     }
+
+    /* ---------------- stepped gear escapement (synced to the second tick) ---------------- */
+    var gearFirst = true;
+    var gearSettleTimers = {};
+    function gearTick() {
+        var secAbs = Math.floor((Date.now() + offsetMs + forceShift) / 1000);
+        var t = secAbs % 200000;
+        for (var i = 0; i < GEAR_KEYS.length; i++) {
+            var g = GEAR_KEYS[i];
+            var el = EL[g];
+            var st = GEAR_STEP[g];
+            var ang = st * t;
+            var ov = Math.abs(st) * 0.09; if (ov < 0.35) ov = 0.35;
+            var sign = st >= 0 ? 1 : -1;
+            if (gearFirst) {
+                el.style.webkitTransition = "none";
+                el.style.transition = "none";
+                el.style.webkitTransform = "rotate(" + ang.toFixed(3) + "deg)";
+                el.style.transform = "rotate(" + ang.toFixed(3) + "deg)";
+                continue;
+            }
+            (function (el2, ang2, ov2, sign2, g2) {
+                el2.style.webkitTransition = "transform 82ms cubic-bezier(0.22,0.82,0.38,1)";
+                el2.style.transition = "transform 82ms cubic-bezier(0.22,0.82,0.38,1)";
+                el2.style.webkitTransform = "rotate(" + (ang2 + sign2 * ov2).toFixed(3) + "deg)";
+                el2.style.transform = "rotate(" + (ang2 + sign2 * ov2).toFixed(3) + "deg)";
+                if (gearSettleTimers[g2]) window.clearTimeout(gearSettleTimers[g2]);
+                gearSettleTimers[g2] = window.setTimeout(function () {
+                    el2.style.webkitTransition = "transform 95ms ease-out";
+                    el2.style.transition = "transform 95ms ease-out";
+                    el2.style.webkitTransform = "rotate(" + ang2.toFixed(3) + "deg)";
+                    el2.style.transform = "rotate(" + ang2.toFixed(3) + "deg)";
+                }, 84);
+            }(el, ang, ov, sign, g));
+        }
+        gearFirst = false;
+    }
+
+    /* ---------------- rose bloom schedule ----------------
+       22:30-05:30 closed buds | 05:30-09:00 bud -> half | 09:00-12:30 half -> full
+       12:30-18:00 full bloom | 18:00-20:30 full -> half | 20:30-22:30 half -> bud
+       returns b: 0 = closed bud, 1 = full bloom (continuous, drives opaque keyframes) */
+    function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
+    function bloomValue(hf) {
+        var h = ((hf % 24) + 24) % 24;
+        if (h >= 5.5 && h < 9.0)  { return 0.5 * ease((h - 5.5) / 3.5); }
+        if (h >= 9.0 && h < 12.5) { return 0.5 + 0.5 * ease((h - 9.0) / 3.5); }
+        if (h >= 12.5 && h < 18.0) { return 1; }
+        if (h >= 18.0 && h < 20.5) { return 1 - 0.5 * ease((h - 18.0) / 2.5); }
+        if (h >= 20.5 && h < 22.5) { return 0.5 * (1 - ease((h - 20.5) / 2.0)); }
+        return 0;
+    }
+    var bloomCur = -1;
+    var roseFrameIdx = [-1, -1, -1, -1];
+    function applyBloom(b) {
+        if (b < 0) b = 0; if (b > 1) b = 1;
+        var key = b.toFixed(4);
+        if (key === bloomCur) return;
+        bloomCur = key;
+        var e = ease(b);
+        var sinb = Math.sin(Math.PI * b);
+        for (var r = 0; r < ROSES.length; r++) {
+            var ro = ROSES[r];
+            var n = ro.f.length;
+            var rho = ro.R[0] + (ro.R[n - 1] - ro.R[0]) * e;
+            var idx = 0;
+            for (var k = 0; k < n; k++) { if (b >= ro.c[k]) idx = k; }
+            if (roseFrameIdx[r] !== idx) {
+                for (var j = 0; j < n; j++) {
+                    EL[ro.f[j]].style.display = (j === idx) ? "block" : "none";
+                }
+                roseFrameIdx[r] = idx;
+            }
+            var sc = rho / ro.R[idx];
+            var rt = ro.rot * sinb;
+            var el = EL[ro.f[idx]];
+            var tr = "rotate(" + rt.toFixed(2) + "deg) scale(" + sc.toFixed(4) + ")";
+            el.style.webkitTransform = tr;
+            el.style.transform = tr;
+        }
+        if (window.__rose) window.__rose.bloom = b;
+    }
+    function updateBloom() {
+        if (DEMO_BLOOM) return;      /* demo loop drives applyBloom directly */
+        var d = tehranNow();
+        var hf = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+        applyBloom(bloomValue(hf));
+    }
+    var demoRaf = 0, demoT0 = 0;
+    function demoBloomStep() {
+        demoRaf = 0;
+        var ph = ((Date.now() - demoT0) % DEMO_BLOOM_MS) / DEMO_BLOOM_MS;
+        var b = 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);
+        applyBloom(b);
+        demoRaf = window.requestAnimationFrame ? window.requestAnimationFrame(demoBloomStep) : window.webkitRequestAnimationFrame(demoBloomStep);
+    }
+
     function tickSecond(force) {
         var d = tehranNow();
         var sec = d.getUTCSeconds();
         var ang = sec * 6 - REF_SECOND;
         var e = EL.hand_second;
-        /* step kick with slight overshoot then settle (antique recoil) */
         e.style.webkitTransition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
         e.style.transition = "transform 85ms cubic-bezier(0.25,0.8,0.4,1)";
         e.style.webkitTransform = "rotate(" + (ang + OVERSHOOT).toFixed(2) + "deg)";
@@ -317,6 +478,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         }, 88);
         lastSecond = sec;
         updateHands();
+        gearTick();
         updateBloom();
         updateNight();
         maybeHalfHour();
@@ -329,47 +491,13 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         tickTimer = window.setTimeout(function () { tickSecond(); scheduleTick(); }, (1000 - ms) + 8);
     }
 
-    /* ---------------- rose bloom schedule ----------------
-       22:30-05:30 closed buds | 05:30-09:00 bud -> half | 09:00-12:30 half -> full
-       12:30-18:00 full bloom | 18:00-20:30 full -> half | 20:30-22:30 half -> bud
-       returns P: 0 = closed bud, 0.5 = half open, 1 = full bloom */
-    function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
-    function bloomValue(hf) {
-        var h = ((hf % 24) + 24) % 24;
-        if (h >= 5.5 && h < 9.0)  { return 0.5 * ease((h - 5.5) / 3.5); }          /* 05:30 -> 09:00 : bud -> half */
-        if (h >= 9.0 && h < 12.5) { return 0.5 + 0.5 * ease((h - 9.0) / 3.5); }    /* 09:00 -> 12:30 : half -> full */
-        if (h >= 12.5 && h < 18.0) { return 1; }                                   /* 12:30 -> 18:00 : full bloom */
-        if (h >= 18.0 && h < 20.5) { return 1 - 0.5 * ease((h - 18.0) / 2.5); }    /* 18:00 -> 20:30 : full -> half */
-        if (h >= 20.5 && h < 22.5) { return 0.5 * (1 - ease((h - 20.5) / 2.0)); }  /* 20:30 -> 22:30 : half -> bud */
-        return 0;                                                                  /* 22:30 -> 05:30 : closed */
-    }
-    var lastBloomKey = "";
-    function updateBloom() {
-        var d = tehranNow();
-        var hf = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
-        var B = bloomValue(hf);
-        var halfOp = B / 0.42; if (halfOp > 1) halfOp = 1;
-        var fullOp = (B - 0.55) / 0.45; if (fullOp < 0) fullOp = 0; if (fullOp > 1) fullOp = 1;
-        var key = halfOp.toFixed(3) + "|" + fullOp.toFixed(3);
-        if (key === lastBloomKey) return;
-        lastBloomKey = key;
-        EL.bloom_bud_tl_half.style.opacity = halfOp.toFixed(3);
-        EL.bloom_bud_r_half.style.opacity = halfOp.toFixed(3);
-        EL.bloom_bud_tl_full.style.opacity = fullOp.toFixed(3);
-        EL.bloom_bud_r_full.style.opacity = fullOp.toFixed(3);
-        EL.hero_l_half.style.opacity = halfOp.toFixed(3);
-        EL.hero_r_half.style.opacity = halfOp.toFixed(3);
-        EL.hero_l_full.style.opacity = fullOp.toFixed(3);
-        EL.hero_r_full.style.opacity = fullOp.toFixed(3);
-    }
-
     /* ---------------- butterfly ---------------- */
     var PERCHES = [
-        { x: 1712, y: 300, rot: 14 },    /* top-right wood slats */
-        { x: 505,  y: 418, rot: -18 },   /* big left crimson rose */
-        { x: 1668, y: 585, rot: 10 },    /* bottom-right rose bud */
-        { x: 958,  y: 104, rot: 2 },     /* top brass fleuron */
-        { x: 168,  y: 392, rot: -32 }    /* left golden scroll */
+        { x: 1712, y: 300, rot: 14 },
+        { x: 505,  y: 418, rot: -18 },
+        { x: 1668, y: 585, rot: 10 },
+        { x: 958,  y: 104, rot: 2 },
+        { x: 168,  y: 392, rot: -32 }
     ];
     var ENTRIES = [
         { x: -180, y: 150 }, { x: 2110, y: 110 }, { x: 2110, y: 880 }, { x: -180, y: 860 }, { x: 900, y: -240 }
@@ -392,11 +520,10 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         el.style.transform = tr;
     }
     function headingRot(dx, dy) {
-        var v = Math.atan2(dx, -dy) * 180 / Math.PI;   /* degrees clockwise from north */
+        var v = Math.atan2(dx, -dy) * 180 / Math.PI;
         return v - BFLY_REST_HEADING;
     }
     function curvedPath(from, to, lift) {
-        var cxm = (from.x + to.x) / 2, cym = (from.y + to.y) / 2;
         var vx = to.x - from.x, vy = to.y - from.y;
         var len = Math.sqrt(vx * vx + vy * vy) || 1;
         var nx = -vy / len, ny = vx / len;
@@ -438,7 +565,6 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
                 applyButterfly(p.x, p.y, rot, flap);
             }
         } else if (bf.state === "perch") {
-            /* occasional gentle flutter while perched */
             var f = 1;
             if (now > bf.flutterT) {
                 if (!bf.flutterEnd) { bf.flutterEnd = now + 950; }
@@ -471,7 +597,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
     }
     function maybeHalfHour() {
-        if (HOUR_FORCE >= 0) return;      /* preview hour: no automatic half-hour flight */
+        if (HOUR_FORCE >= 0) return;
         var d = tehranNow();
         if (d.getUTCSeconds() !== 0) return;
         if (d.getUTCMinutes() % 30 !== 0) return;
@@ -481,7 +607,6 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         triggerButterfly();
     }
 
-    /* remote OK / click / tap triggers a flight immediately */
     if (document.addEventListener) {
         document.addEventListener("keydown", function (ev) {
             var k = ev.keyCode || ev.which;
@@ -495,14 +620,20 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     window.__rose = {
         triggerButterfly: triggerButterfly,
         bloomValue: bloomValue,
+        applyBloom: applyBloom,
         tehranNow: tehranNow,
         isSynced: function () { return timeSynced; },
         nightAmountAt: nightAmountAtHour,
         getNightAmount: function () { return nightAmount; },
-        nightAmount: 0
+        getBloom: function () { return bloomCur; },
+        roses: ROSES,
+        demoBloom: DEMO_BLOOM,
+        nightAmount: 0,
+        bloom: 0
     };
     tickSecond();
     scheduleTick();
+    if (DEMO_BLOOM) { demoT0 = Date.now(); demoRaf = window.requestAnimationFrame(demoBloomStep); }
     window.__roseReady = true;
     if (DEMO_BFLY) { window.setTimeout(triggerButterfly, 600); }
 }());
