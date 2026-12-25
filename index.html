@@ -47,8 +47,8 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     else if (/[?&]mode=day(?:&|$)/i.test(QS)) MODE_FORCE = 0;
 
     /* ---------------- sprites layout (design space 1920 x 1006) ---------------- */
-    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 243, "h": 243}, "g_ll_big": {"x": 445, "y": 515, "w": 251, "h": 251}, "g_ll_small": {"x": 600, "y": 653, "w": 215, "h": 213}, "g_ur_big": {"x": 1156, "y": 165, "w": 313, "h": 313}, "g_lr": {"x": 1299, "y": 405, "w": 262, "h": 262}, "inner_main": {"x": 851, "y": 355, "w": 248, "h": 248}, "inner_dark": {"x": 871, "y": 375, "w": 208, "h": 208}, "inner_outer": {"x": 814, "y": 318, "w": 322, "h": 322}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_clock_and_roses": {"x": 455, "y": 105, "w": 1089, "h": 745}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}};
-    var SPRITE_FILE = {"hand_hour": "hand_hour.png", "hand_minute": "hand_minute.png", "hand_second": "hand_second.png", "g_ul": "g_ul.png", "g_ll_big": "g_ll_big.png", "g_ll_small": "g_ll_small.png", "g_ur_big": "g_ur_big.png", "g_lr": "g_lr.png", "inner_main": "inner_main.png", "inner_dark": "inner_dark.png", "inner_outer": "inner_outer.png", "boss": "boss.png", "fg_clock_and_roses": "fg_clock_and_roses.png", "butterfly": "butterfly.png", "bloom_bud_tl_half": "bloom_bud_tl_half.png", "bloom_bud_tl_full": "bloom_bud_tl_full.png", "bloom_bud_r_half": "bloom_bud_r_half.png", "bloom_bud_r_full": "bloom_bud_r_full.png"};
+    var BOX = {"hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148}, "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156}, "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133}, "g_ul": {"x": 555, "y": 115, "w": 243, "h": 243}, "g_ll_big": {"x": 445, "y": 515, "w": 251, "h": 251}, "g_ll_small": {"x": 600, "y": 653, "w": 215, "h": 213}, "g_ur_big": {"x": 1156, "y": 165, "w": 313, "h": 313}, "g_lr": {"x": 1299, "y": 405, "w": 262, "h": 262}, "inner_main": {"x": 851, "y": 355, "w": 248, "h": 248}, "inner_dark": {"x": 871, "y": 375, "w": 208, "h": 208}, "inner_outer": {"x": 814, "y": 318, "w": 322, "h": 322}, "boss": {"x": 952, "y": 454, "w": 50, "h": 51}, "fg_clock_and_roses": {"x": 455, "y": 105, "w": 1089, "h": 745}, "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371}, "bloom_bud_tl_half": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_tl_full": {"x": 400, "y": 41, "w": 320, "h": 299}, "bloom_bud_r_half": {"x": 1540, "y": 480, "w": 320, "h": 320}, "bloom_bud_r_full": {"x": 1540, "y": 480, "w": 320, "h": 320}, "hero_l_full": {"x": 324, "y": 235, "w": 346, "h": 358}, "hero_l_half": {"x": 362, "y": 308, "w": 233, "h": 196}, "hero_r_full": {"x": 1281, "y": 509, "w": 296, "h": 280}, "hero_r_half": {"x": 1304, "y": 546, "w": 224, "h": 191}};
+    var SPRITE_FILE = {"hand_hour": "hand_hour.png", "hand_minute": "hand_minute.png", "hand_second": "hand_second.png", "g_ul": "g_ul.png", "g_ll_big": "g_ll_big.png", "g_ll_small": "g_ll_small.png", "g_ur_big": "g_ur_big.png", "g_lr": "g_lr.png", "inner_main": "inner_main.png", "inner_dark": "inner_dark.png", "inner_outer": "inner_outer.png", "boss": "boss.png", "fg_clock_and_roses": "fg_clock_and_roses.png", "butterfly": "butterfly.png", "bloom_bud_tl_half": "bloom_bud_tl_half.png", "bloom_bud_tl_full": "bloom_bud_tl_full.png", "bloom_bud_r_half": "bloom_bud_r_half.png", "bloom_bud_r_full": "bloom_bud_r_full.png", "hero_l_full": "hero_l_full.png", "hero_l_half": "hero_l_half.png", "hero_r_full": "hero_r_full.png", "hero_r_half": "hero_r_half.png"};
     var PIVOT = {"hand_hour": [976.5, 479.2], "hand_minute": [976.5, 479.2], "hand_second": [976.5, 479.2], "boss": [976.5, 479.2], "g_ul": [676.5, 236.5], "g_ll_big": [570.5, 640.5], "g_ll_small": [707.5, 759.5], "g_ur_big": [1312.5, 321.5], "g_lr": [1430.0, 536.0], "inner_main": [975.0, 478.8], "inner_dark": [975.0, 478.8], "inner_outer": [975.0, 478.8]};
     var REF_HOUR = 305.57, REF_MINUTE = 58.55, REF_SECOND = 217.91;
     var BFLY_BODY = [173, 233];      /* butterfly body centre inside its sprite box */
@@ -57,7 +57,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     /* rotation speed (deg/s) — meshing pairs turn opposite with tooth ratios (N_ur=32,N_lr=28 ; N_llbig=30,N_llsmall=26) */
     var GEAR_SPIN = {"g_ll_small": -5.7692, "g_ll_big": 5.0, "g_ur_big": 6.0, "g_lr": -6.8571, "g_ul": -4.0, "inner_outer": 3.0, "inner_dark": -5.0, "inner_main": 2.0};
     /* draw order (bottom -> top) */
-    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses", "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss", "bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full", "butterfly"];
+    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses", "hero_l_full", "hero_l_half", "hero_r_full", "hero_r_half", "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss", "bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full", "butterfly"];
 
     var EL = {};
     var dialLitEl = null;
@@ -98,7 +98,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     (function buildSprites() {
         for (var i = 0; i < ORDER.length; i++) {
             makeSprite(ORDER[i]);
-            if (ORDER[i] === "fg_clock_and_roses") makeDialLit();
+            if (ORDER[i] === "hero_r_half") makeDialLit();
         }
         for (var k in GEAR_SPIN) {
             var el = EL[k];
@@ -109,6 +109,8 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         }
         EL.bloom_bud_tl_half.style.opacity = "0"; EL.bloom_bud_tl_full.style.opacity = "0";
         EL.bloom_bud_r_half.style.opacity = "0";  EL.bloom_bud_r_full.style.opacity = "0";
+        EL.hero_l_half.style.opacity = "0"; EL.hero_l_full.style.opacity = "0";
+        EL.hero_r_half.style.opacity = "0"; EL.hero_r_full.style.opacity = "0";
     }());
 
     /* ---------------- view fit ---------------- */
@@ -215,6 +217,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     var OUTER_GEARS = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul"];
     var INNER_GEARS = ["inner_outer", "inner_dark", "inner_main"];
     var BLOOM_SPRITES = ["bloom_bud_tl_half", "bloom_bud_tl_full", "bloom_bud_r_half", "bloom_bud_r_full"];
+    var HERO_SPRITES = ["hero_l_full", "hero_l_half", "hero_r_full", "hero_r_half"];
     var HAND_SPRITES = ["hand_hour", "hand_minute", "hand_second"];
     function setFlt(el, css) {
         if (!el) return;
@@ -231,6 +234,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
             for (z0 = 0; z0 < OUTER_GEARS.length; z0++) setFlt(EL[OUTER_GEARS[z0]], "none");
             for (z0 = 0; z0 < INNER_GEARS.length; z0++) setFlt(EL[INNER_GEARS[z0]], "none");
             for (z0 = 0; z0 < BLOOM_SPRITES.length; z0++) setFlt(EL[BLOOM_SPRITES[z0]], "none");
+            for (z0 = 0; z0 < HERO_SPRITES.length; z0++) setFlt(EL[HERO_SPRITES[z0]], "none");
             for (z0 = 0; z0 < HAND_SPRITES.length; z0++) setFlt(EL[HAND_SPRITES[z0]], "none");
             setFlt(EL.boss, "none");
             if (dialLitEl) { dialLitEl.style.opacity = "0"; setFlt(dialLitEl, "none"); }
@@ -248,6 +252,9 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         }
         for (i = 0; i < BLOOM_SPRITES.length; i++) {
             setFlt(EL[BLOOM_SPRITES[i]], "brightness(" + mix(1, 0.55, n).toFixed(4) + ") saturate(" + mix(1, 0.75, n).toFixed(4) + ")");
+        }
+        for (i = 0; i < HERO_SPRITES.length; i++) {
+            setFlt(EL[HERO_SPRITES[i]], "brightness(" + mix(1, 0.49, n).toFixed(4) + ") saturate(" + mix(1, 0.72, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
         }
         for (i = 0; i < HAND_SPRITES.length; i++) {
             setFlt(EL[HAND_SPRITES[i]], "brightness(" + mix(1, 1.08, n).toFixed(4) + ") saturate(" + mix(1, 1.03, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ") sepia(" + mix(0, 0.06, n).toFixed(4) + ")");
@@ -322,16 +329,19 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         tickTimer = window.setTimeout(function () { tickSecond(); scheduleTick(); }, (1000 - ms) + 8);
     }
 
-    /* ---------------- rose bloom schedule ---------------- */
+    /* ---------------- rose bloom schedule ----------------
+       22:30-05:30 closed buds | 05:30-09:00 bud -> half | 09:00-12:30 half -> full
+       12:30-18:00 full bloom | 18:00-20:30 full -> half | 20:30-22:30 half -> bud
+       returns P: 0 = closed bud, 0.5 = half open, 1 = full bloom */
     function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
     function bloomValue(hf) {
         var h = ((hf % 24) + 24) % 24;
-        if (h >= 19.5) { return 1 - ease((h - 19.5) / 3.5) * 0.75; }          /* 19:30 -> 23:00 : 1 -> 0.25 */
-        if (h < 5.5)   { return 0.25 * (1 - ease(h / 5.5)); }                  /* 00:00 -> 05:30 : 0.25 -> 0 */
-        if (h < 6.0)   { return 0; }                                           /* closed at dawn */
-        if (h < 11.0)  { return 0.5 * ease((h - 6.0) / 5.0); }                 /* opening to half by 11:00 */
-        if (h < 16.0)  { return 0.5 + 0.5 * ease((h - 11.0) / 5.0); }          /* half -> full by 16:00 */
-        return 1;                                                              /* 16:00 - 19:30 full bloom */
+        if (h >= 5.5 && h < 9.0)  { return 0.5 * ease((h - 5.5) / 3.5); }          /* 05:30 -> 09:00 : bud -> half */
+        if (h >= 9.0 && h < 12.5) { return 0.5 + 0.5 * ease((h - 9.0) / 3.5); }    /* 09:00 -> 12:30 : half -> full */
+        if (h >= 12.5 && h < 18.0) { return 1; }                                   /* 12:30 -> 18:00 : full bloom */
+        if (h >= 18.0 && h < 20.5) { return 1 - 0.5 * ease((h - 18.0) / 2.5); }    /* 18:00 -> 20:30 : full -> half */
+        if (h >= 20.5 && h < 22.5) { return 0.5 * (1 - ease((h - 20.5) / 2.0)); }  /* 20:30 -> 22:30 : half -> bud */
+        return 0;                                                                  /* 22:30 -> 05:30 : closed */
     }
     var lastBloomKey = "";
     function updateBloom() {
@@ -347,6 +357,10 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         EL.bloom_bud_r_half.style.opacity = halfOp.toFixed(3);
         EL.bloom_bud_tl_full.style.opacity = fullOp.toFixed(3);
         EL.bloom_bud_r_full.style.opacity = fullOp.toFixed(3);
+        EL.hero_l_half.style.opacity = halfOp.toFixed(3);
+        EL.hero_r_half.style.opacity = halfOp.toFixed(3);
+        EL.hero_l_full.style.opacity = fullOp.toFixed(3);
+        EL.hero_r_full.style.opacity = fullOp.toFixed(3);
     }
 
     /* ---------------- butterfly ---------------- */
