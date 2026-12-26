@@ -4,30 +4,30 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="data:,">
-<title>ساعت رز | Rose Clock</title>
+<title>ساعت فیروزه‌ای | Turquoise Rose Clock</title>
 <style>
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
 #stage{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;background:#000;}
 #bgimg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;}
-#world{position:absolute;left:0;top:0;width:1920px;height:1006px;transform-origin:0 0;-webkit-transform-origin:0 0;}
+#world{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;-webkit-transform-origin:0 0;}
 .spr{position:absolute;display:block;border:0;pointer-events:none;-webkit-user-select:none;user-select:none;}
-.gone{display:none;}
-#dialLit{position:absolute;left:630px;top:136px;width:684px;height:684px;display:block;border:0;pointer-events:none;-webkit-user-select:none;user-select:none;opacity:0;}
-#nightVignette{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;background:-webkit-radial-gradient(50.6% 47.5%, circle, rgba(8,12,28,0) 0%, rgba(8,12,28,0) 18vw, rgba(6,9,26,0.14) 32vw, rgba(4,6,20,0.36) 46vw, rgba(2,3,12,0.60) 60vw);background:radial-gradient(circle at 50.6% 47.5%, rgba(8,12,28,0) 0%, rgba(8,12,28,0) 18vw, rgba(6,9,26,0.14) 32vw, rgba(4,6,20,0.36) 46vw, rgba(2,3,12,0.60) 60vw);}
+#nightVignette{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:0;
+ background:-webkit-radial-gradient(50.4% 46.4%, circle, rgba(6,10,24,0) 0%, rgba(6,10,24,0) 20vw, rgba(5,8,22,0.16) 34vw, rgba(4,6,20,0.38) 48vw, rgba(2,3,12,0.62) 62vw);
+ background:radial-gradient(circle at 50.4% 46.4%, rgba(6,10,24,0) 0%, rgba(6,10,24,0) 20vw, rgba(5,8,22,0.16) 34vw, rgba(4,6,20,0.38) 48vw, rgba(2,3,12,0.62) 62vw);}
 </style>
 </head>
 <body>
 <div id="stage">
-<img id="bgimg" src="bg_rose.jpg" alt="">
+<img id="bgimg" src="bg_turquoise.jpg" alt="">
 <div id="world"></div>
 <div id="nightVignette"></div>
 </div>
 <script>
-window.__roseErr = [];
-window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ " + String(l) + ":" + String(c)); };
+window.__turqErr = [];
+window.onerror = function (m, s, l, c) { window.__turqErr.push(String(m) + " @ " + String(l) + ":" + String(c)); };
 (function () {
     "use strict";
-    var W = 1920, H = 1006;
+    var W = 1920, H = 1080;
     var world = document.getElementById("world");
     var stage = document.getElementById("stage");
     var QS = String(window.location.search || "");
@@ -37,97 +37,50 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         var mm = /[?&]hour=([0-9]+(\.[0-9]+)?)/.exec(QS);
         if (mm) { var hv = parseFloat(mm[1]); if (isFinite(hv)) HOUR_FORCE = ((hv % 24) + 24) % 24; }
     }());
-    var DEMO_BFLY = /[?&]demo=butterfly/.test(QS);
-    var DEMO_BLOOM = /[?&]demo=bloom/.test(QS);
-    var DEMO_BLOOM_MS = 12000;
     var MODE_FORCE = -1;             /* ?mode=night -> 1, ?mode=day -> 0 */
     if (/[?&]mode=night(?:&|$)/i.test(QS)) MODE_FORCE = 1;
     else if (/[?&]mode=day(?:&|$)/i.test(QS)) MODE_FORCE = 0;
-    else if (DEMO_BLOOM) MODE_FORCE = 0;   /* bloom demo keeps day lighting */
 
-    /* ---------------- sprites layout (design space 1920 x 1006) ---------------- */
+    /* ---------------- sprites (design space 1920 x 1080) ---------------- */
     var BOX = {
-        "hand_hour": {"x": 771, "y": 328, "w": 198, "h": 148},
-        "hand_minute": {"x": 987, "y": 319, "w": 235, "h": 156},
-        "hand_second": {"x": 854, "y": 492, "w": 113, "h": 133},
-        "g_ul": {"x": 555, "y": 115, "w": 243, "h": 243},
-        "g_ll_big": {"x": 445, "y": 515, "w": 251, "h": 251},
-        "g_ll_small": {"x": 600, "y": 653, "w": 215, "h": 213},
-        "g_ur_big": {"x": 1156, "y": 165, "w": 313, "h": 313},
-        "g_lr": {"x": 1299, "y": 405, "w": 262, "h": 262},
-        "inner_main": {"x": 851, "y": 355, "w": 248, "h": 248},
-        "inner_dark": {"x": 871, "y": 375, "w": 208, "h": 208},
-        "inner_outer": {"x": 814, "y": 318, "w": 322, "h": 322},
-        "boss": {"x": 952, "y": 454, "w": 50, "h": 51},
-        "fg_clock_and_roses": {"x": 455, "y": 105, "w": 1089, "h": 745},
-        "butterfly": {"x": 1465, "y": 70, "w": 351, "h": 371},
-        "rl_k0": {"x": 398, "y": 297, "w": 170, "h": 188},
-        "rl_k1": {"x": 390, "y": 291, "w": 210, "h": 197},
-        "rl_k2": {"x": 371, "y": 287, "w": 238, "h": 204},
-        "rl_k3": {"x": 337, "y": 247, "w": 317, "h": 335},
-        "rl_k4": {"x": 324, "y": 235, "w": 346, "h": 358},
-        "rr_k0": {"x": 1346, "y": 560, "w": 170, "h": 174},
-        "rr_k1": {"x": 1319, "y": 547, "w": 206, "h": 192},
-        "rr_k2": {"x": 1283, "y": 534, "w": 293, "h": 214},
-        "rr_k3": {"x": 1297, "y": 522, "w": 264, "h": 256},
-        "rr_k4": {"x": 1281, "y": 518, "w": 296, "h": 271},
-        "tl_k0": {"x": 501, "y": 57, "w": 108, "h": 114},
-        "tl_k1": {"x": 500, "y": 76, "w": 119, "h": 115},
-        "tl_k2": {"x": 474, "y": 66, "w": 156, "h": 128},
-        "fr_k0": {"x": 1635, "y": 565, "w": 115, "h": 91},
-        "fr_k1": {"x": 1624, "y": 557, "w": 106, "h": 100},
-        "fr_k2": {"x": 1601, "y": 551, "w": 137, "h": 133}
+        "g_ul": {"x": 361, "y": 147, "w": 246, "h": 246},
+        "g_mr": {"x": 1470, "y": 344, "w": 187, "h": 187},
+        "g_lr": {"x": 1239, "y": 674, "w": 245, "h": 245},
+        "fg_clock_and_roses": {"x": 1232, "y": 360, "w": 434, "h": 568},
+        "dialLit": {"x": 647, "y": 181, "w": 640, "h": 640},
+        "hand_hour": {"x": 933.31, "y": 321.20, "w": 68, "h": 216},
+        "hand_minute": {"x": 937.81, "y": 235.20, "w": 59, "h": 298},
+        "hand_second": {"x": 948.31, "y": 229.20, "w": 38, "h": 316},
+        "boss": {"x": 916, "y": 450, "w": 102, "h": 102}
     };
-    var SPRITE_FILE = {
+    var SRC = {
+        "g_ul": "g_ul.png", "g_mr": "g_mr.png", "g_lr": "g_lr.png",
+        "fg_clock_and_roses": "fg_clock_and_roses.png", "dialLit": "dial_lit.png",
         "hand_hour": "hand_hour.png", "hand_minute": "hand_minute.png", "hand_second": "hand_second.png",
-        "g_ul": "g_ul.png", "g_ll_big": "g_ll_big.png", "g_ll_small": "g_ll_small.png", "g_ur_big": "g_ur_big.png", "g_lr": "g_lr.png",
-        "inner_main": "inner_main.png", "inner_dark": "inner_dark.png", "inner_outer": "inner_outer.png", "boss": "boss.png",
-        "fg_clock_and_roses": "fg_clock_and_roses.png", "butterfly": "butterfly.png"
+        "boss": "boss.png"
     };
-    var PIVOT = {"hand_hour": [976.5, 479.2], "hand_minute": [976.5, 479.2], "hand_second": [976.5, 479.2], "boss": [976.5, 479.2],
-        "g_ul": [676.5, 236.5], "g_ll_big": [570.5, 640.5], "g_ll_small": [707.5, 759.5], "g_ur_big": [1312.5, 321.5], "g_lr": [1430.0, 536.0],
-        "inner_main": [975.0, 478.8], "inner_dark": [975.0, 478.8], "inner_outer": [975.0, 478.8]};
-    var REF_HOUR = 305.57, REF_MINUTE = 58.55, REF_SECOND = 217.91;
-    var BFLY_BODY = [173, 233];
-    var BFLY_REST_HEADING = 331;
-
-    /* ---------------- rose bloom rigs: 5 (hero) / 3 (small) opaque keyframes, ZERO opacity fading ---------------- */
-    var ROSES = [
-        { f: ["rl_k0", "rl_k1", "rl_k2", "rl_k3", "rl_k4"], c: [0, 0.12, 0.30, 0.52, 0.76], piv: [494, 396], rot: -7, R: [82.36, 91.41, 98.6, 143.17, 153.69], hero: 1 },
-        { f: ["rr_k0", "rr_k1", "rr_k2", "rr_k3", "rr_k4"], c: [0, 0.12, 0.30, 0.52, 0.76], piv: [1422, 645], rot: -7, R: [82.06, 90.53, 114.15, 110.94, 120.31], hero: 1 },
-        { f: ["tl_k0", "tl_k1", "tl_k2"], c: [0, 0.16, 0.46], piv: [553, 116], rot: -9, R: [49.53, 50.37, 63.36], hero: 0 },
-        { f: ["fr_k0", "fr_k1", "fr_k2"], c: [0, 0.16, 0.46], piv: [1684, 612], rot: -9, R: [42.24, 44.32, 59.56], hero: 0 }
-    ];
-
-    /* draw order (bottom -> top) */
-    var ORDER = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "fg_clock_and_roses",
-        "rl_k0", "rl_k1", "rl_k2", "rl_k3", "rl_k4", "rr_k0", "rr_k1", "rr_k2", "rr_k3", "rr_k4",
-        "inner_outer", "inner_dark", "inner_main", "hand_hour", "hand_minute", "hand_second", "boss",
-        "tl_k0", "tl_k1", "tl_k2", "fr_k0", "fr_k1", "fr_k2", "butterfly"];
-
-    /* stepped mechanical gear train (deg per second; 1 tooth per second on the 30-tooth inner escapement wheel)
-       meshing pairs turn opposite with tooth ratios: ur32/lr28 (+6 / -6.857) ; llbig30/llsmall26 (+5 / -5.769) ;
-       inner 30:28:48 -> inner_main +12 (1 tooth/s) -> inner_dark -12.857 -> inner_outer +7.5 */
-    var GEAR_STEP = {"g_ll_small": -5.7692, "g_ll_big": 5.0, "g_ur_big": 6.0, "g_lr": -6.8571, "g_ul": -4.0,
-        "inner_outer": 7.5, "inner_dark": -12.8571, "inner_main": 12.0};
-    var GEAR_KEYS = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul", "inner_outer", "inner_dark", "inner_main"];
+    /* rotation pivots (design px). gears pivot on their hub centre; hands pivot on the dial boss centre */
+    var PIVOT = {
+        "g_ul": [123.0, 123.0],
+        "g_mr": [93.8, 94.0],
+        "g_lr": [122.25, 122.8],
+        "hand_hour": [34.0, 180.0],
+        "hand_minute": [29.5, 266.0],
+        "hand_second": [19.0, 272.0]
+    };
+    /* draw order bottom -> top: gears, unified fg occluder, night dial, hands, boss cap */
+    var ORDER = ["g_ul", "g_mr", "g_lr", "fg_clock_and_roses", "dialLit", "hand_hour", "hand_minute", "hand_second", "boss"];
+    var GEAR_STEP = {"g_ul": 9.0, "g_mr": -13.5, "g_lr": 9.0};   /* deg per tick (1 tooth/s on 40-tooth wheels) */
+    var GEAR_KEYS = ["g_ul", "g_mr", "g_lr"];
+    var HAND_SPRITES = ["hand_hour", "hand_minute", "hand_second"];
 
     var EL = {};
-    var dialLitEl = null;
-    function makeDialLit() {
-        var im = document.createElement("img");
-        im.id = "dialLit";
-        im.src = "dial_lit.png";
-        im.alt = "";
-        im.draggable = false;
-        world.appendChild(im);
-        dialLitEl = im;
-    }
     function makeSprite(name) {
         var b = BOX[name];
         var img = document.createElement("img");
         img.className = "spr";
-        img.src = SPRITE_FILE[name];
+        img.id = name;
+        img.src = SRC[name];
         img.alt = "";
         img.draggable = false;
         img.style.left = b.x + "px";
@@ -135,47 +88,20 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         img.style.width = b.w + "px";
         img.style.height = b.h + "px";
         if (PIVOT[name]) {
-            img.style.transformOrigin = (PIVOT[name][0] - b.x) + "px " + (PIVOT[name][1] - b.y) + "px";
-            img.style.webkitTransformOrigin = (PIVOT[name][0] - b.x) + "px " + (PIVOT[name][1] - b.y) + "px";
+            var ox = (PIVOT[name][0]) + "px " + (PIVOT[name][1]) + "px";
+            img.style.transformOrigin = ox;
+            img.style.webkitTransformOrigin = ox;
         }
-        if (name === "butterfly") {
-            img.style.transformOrigin = BFLY_BODY[0] + "px " + BFLY_BODY[1] + "px";
-            img.style.webkitTransformOrigin = BFLY_BODY[0] + "px " + BFLY_BODY[1] + "px";
-            img.style.opacity = "0";
-        }
+        if (name === "dialLit") img.style.opacity = "0";
         world.appendChild(img);
         EL[name] = img;
         return img;
     }
     (function buildSprites() {
-        for (var i = 0; i < ORDER.length; i++) {
-            var nm = ORDER[i];
-            if (nm.indexOf("_k") > 0) {
-                /* rose keyframe sprite */
-                BOX[nm] = BOX[nm]; /* already filled */
-                SPRITE_FILE[nm] = nm + ".png";
-                makeSprite(nm);
-                EL[nm].style.display = "none";
-            } else {
-                makeSprite(nm);
-                if (nm === "fg_clock_and_roses") makeDialLit();
-            }
-        }
-        /* set rose pivot origins */
-        for (var r = 0; r < ROSES.length; r++) {
-            var ro = ROSES[r];
-            for (var k = 0; k < ro.f.length; k++) {
-                var el = EL[ro.f[k]];
-                var bb = BOX[ro.f[k]];
-                var ox = (ro.piv[0] - bb.x) + "px " + (ro.piv[1] - bb.y) + "px";
-                el.style.transformOrigin = ox;
-                el.style.webkitTransformOrigin = ox;
-            }
-        }
-        EL.butterfly.style.opacity = "0";
+        for (var i = 0; i < ORDER.length; i++) makeSprite(ORDER[i]);
     }());
 
-    /* ---------------- view fit ---------------- */
+    /* ---------------- view fit: exact edge-to-edge 16:9 ---------------- */
     function layout() {
         var vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
         var kx = vw / W, ky = vh / H;
@@ -185,14 +111,16 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     if (window.addEventListener) window.addEventListener("resize", layout, false);
     layout();
 
-    /* ---------------- one-time official Iran time sync ---------------- */
-    var offsetMs = 12600000;
+    /* ---------------- one-time official Iran time sync (offline resilient) ---------------- */
+    var offsetMs = 12600000;         /* Asia/Tehran = UTC+03:30 */
     var timeSynced = false;
     var syncStarted = Date.now();
     function setTehranMsAtServer(tehranMsAtServer) {
         var finished = Date.now();
-        offsetMs = tehranMsAtServer - (syncStarted + (finished - syncStarted) * 0.5) - 0;
+        offsetMs = tehranMsAtServer - (syncStarted + (finished - syncStarted) * 0.5);
         timeSynced = true;
+        shiftForSync();
+        lastFrameStep = null;        /* re-anchor without animating backward */
     }
     function trySync() {
         syncStarted = Date.now();
@@ -243,24 +171,26 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     }
     trySync();
 
+    /* ?hour=HH(.HH) override: lock "now" to that Tehran hour (minute 30) and keep ticking */
     var forceShift = 0;
     var forceAnchor = null;
     (function () {
         if (HOUR_FORCE < 0) return;
         var t = new Date(Date.now() + offsetMs);
-        forceAnchor = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), Math.floor(HOUR_FORCE), 30, 0, 0);
+        forceAnchor = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), Math.floor(HOUR_FORCE),
+                               Math.floor((HOUR_FORCE - Math.floor(HOUR_FORCE)) * 60), 0, 0);
         forceShift = forceAnchor - (Date.now() + offsetMs);
     }());
     function shiftForSync() {
         if (HOUR_FORCE < 0) return;
         forceShift = forceAnchor - (Date.now() + offsetMs);
     }
-    var _origSet = setTehranMsAtServer;
-    setTehranMsAtServer = function (v) { _origSet(v); shiftForSync(); lastFrameStep = null; };   /* one-time offset fix: re-anchor without animating */
-
     function tehranNow() { return new Date(Date.now() + offsetMs + forceShift); }
+    function tehranMs() { return Date.now() + offsetMs + forceShift; }
 
-    /* ---------------- automatic night mode (Asia/Tehran) ---------------- */
+    /* ---------------- automatic night mode (Asia/Tehran) ----------------
+       22:30-23:00 soft fade in | 23:00-05:30 full night | 05:30-06:30 dawn fade out */
+    function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
     function nightAmountAtHour(hf) {
         var h = ((hf % 24) + 24) % 24;
         if (h >= 22.5 && h < 23.0) return ease((h - 22.5) / 0.5);
@@ -272,64 +202,32 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
     var lastNightKey = "";
     var bgEl = document.getElementById("bgimg");
     var vigEl = document.getElementById("nightVignette");
-    var OUTER_GEARS = ["g_ll_small", "g_ll_big", "g_ur_big", "g_lr", "g_ul"];
-    var INNER_GEARS = ["inner_outer", "inner_dark", "inner_main"];
-    var HAND_SPRITES = ["hand_hour", "hand_minute", "hand_second"];
-    var HERO_FRAMES = [], SMALL_FRAMES = [];
-    (function () {
-        var r, k;
-        for (r = 0; r < ROSES.length; r++) {
-            for (k = 0; k < ROSES[r].f.length; k++) {
-                if (ROSES[r].hero) HERO_FRAMES.push(ROSES[r].f[k]); else SMALL_FRAMES.push(ROSES[r].f[k]);
-            }
-        }
-    }());
-    function setFlt(el, css) {
-        if (!el) return;
-        el.style.webkitFilter = css;
-        el.style.filter = css;
-    }
+    function setFlt(el, css) { if (!el) return; el.style.webkitFilter = css; el.style.filter = css; }
     function mix(a, b, t) { return a + (b - a) * t; }
     function applyNight(n) {
+        var i;
         if (n <= 0.0005) {
             setFlt(bgEl, "none");
             setFlt(EL.fg_clock_and_roses, "none");
-            setFlt(EL.butterfly, "none");
-            var z0;
-            for (z0 = 0; z0 < OUTER_GEARS.length; z0++) setFlt(EL[OUTER_GEARS[z0]], "none");
-            for (z0 = 0; z0 < INNER_GEARS.length; z0++) setFlt(EL[INNER_GEARS[z0]], "none");
-            for (z0 = 0; z0 < SMALL_FRAMES.length; z0++) setFlt(EL[SMALL_FRAMES[z0]], "none");
-            for (z0 = 0; z0 < HERO_FRAMES.length; z0++) setFlt(EL[HERO_FRAMES[z0]], "none");
-            for (z0 = 0; z0 < HAND_SPRITES.length; z0++) setFlt(EL[HAND_SPRITES[z0]], "none");
+            for (i = 0; i < GEAR_KEYS.length; i++) setFlt(EL[GEAR_KEYS[i]], "none");
+            for (i = 0; i < HAND_SPRITES.length; i++) setFlt(EL[HAND_SPRITES[i]], "none");
             setFlt(EL.boss, "none");
-            if (dialLitEl) { dialLitEl.style.opacity = "0"; setFlt(dialLitEl, "none"); }
+            EL.dialLit.style.opacity = "0";
+            setFlt(EL.dialLit, "none");
             if (vigEl) vigEl.style.opacity = "0";
             return;
         }
-        var i;
-        setFlt(bgEl, "brightness(" + mix(1, 0.50, n).toFixed(4) + ") saturate(" + mix(1, 0.74, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
-        setFlt(EL.fg_clock_and_roses, "brightness(" + mix(1, 0.49, n).toFixed(4) + ") saturate(" + mix(1, 0.72, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
-        for (i = 0; i < OUTER_GEARS.length; i++) {
-            setFlt(EL[OUTER_GEARS[i]], "brightness(" + mix(1, 0.55, n).toFixed(4) + ") saturate(" + mix(1, 0.72, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
-        }
-        for (i = 0; i < INNER_GEARS.length; i++) {
-            setFlt(EL[INNER_GEARS[i]], "brightness(" + mix(1, 0.82, n).toFixed(4) + ") saturate(" + mix(1, 0.92, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ")");
-        }
-        for (i = 0; i < SMALL_FRAMES.length; i++) {
-            setFlt(EL[SMALL_FRAMES[i]], "brightness(" + mix(1, 0.55, n).toFixed(4) + ") saturate(" + mix(1, 0.75, n).toFixed(4) + ")");
-        }
-        for (i = 0; i < HERO_FRAMES.length; i++) {
-            setFlt(EL[HERO_FRAMES[i]], "brightness(" + mix(1, 0.49, n).toFixed(4) + ") saturate(" + mix(1, 0.72, n).toFixed(4) + ") contrast(" + mix(1, 1.04, n).toFixed(4) + ")");
+        setFlt(bgEl, "brightness(" + mix(1, 0.54, n).toFixed(4) + ") saturate(" + mix(1, 0.80, n).toFixed(4) + ") contrast(" + mix(1, 1.03, n).toFixed(4) + ")");
+        setFlt(EL.fg_clock_and_roses, "brightness(" + mix(1, 0.54, n).toFixed(4) + ") saturate(" + mix(1, 0.80, n).toFixed(4) + ") contrast(" + mix(1, 1.03, n).toFixed(4) + ")");
+        for (i = 0; i < GEAR_KEYS.length; i++) {
+            setFlt(EL[GEAR_KEYS[i]], "brightness(" + mix(1, 0.60, n).toFixed(4) + ") saturate(" + mix(1, 0.82, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ")");
         }
         for (i = 0; i < HAND_SPRITES.length; i++) {
-            setFlt(EL[HAND_SPRITES[i]], "brightness(" + mix(1, 1.08, n).toFixed(4) + ") saturate(" + mix(1, 1.03, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ") sepia(" + mix(0, 0.06, n).toFixed(4) + ")");
+            setFlt(EL[HAND_SPRITES[i]], "brightness(" + mix(1, 1.10, n).toFixed(4) + ") saturate(" + mix(1, 1.03, n).toFixed(4) + ") contrast(" + mix(1, 1.03, n).toFixed(4) + ")");
         }
-        setFlt(EL.boss, "brightness(" + mix(1, 1.10, n).toFixed(4) + ") saturate(" + mix(1, 1.04, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ")");
-        setFlt(EL.butterfly, "brightness(" + mix(1, 0.66, n).toFixed(4) + ") saturate(" + mix(1, 0.78, n).toFixed(4) + ")");
-        if (dialLitEl) {
-            dialLitEl.style.opacity = n.toFixed(4);
-            setFlt(dialLitEl, "brightness(" + mix(1, 0.92, n).toFixed(4) + ") saturate(" + mix(1, 0.98, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ") sepia(" + mix(0, 0.04, n).toFixed(4) + ")");
-        }
+        setFlt(EL.boss, "brightness(" + mix(1, 1.08, n).toFixed(4) + ") saturate(" + mix(1, 1.03, n).toFixed(4) + ") contrast(" + mix(1, 1.02, n).toFixed(4) + ")");
+        EL.dialLit.style.opacity = n.toFixed(4);
+        setFlt(EL.dialLit, "brightness(" + mix(1, 0.97, n).toFixed(4) + ") saturate(" + mix(1, 0.99, n).toFixed(4) + ")");
         if (vigEl) vigEl.style.opacity = n.toFixed(4);
     }
     function updateNight() {
@@ -345,63 +243,57 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         lastNightKey = key;
         nightAmount = amt;
         applyNight(amt);
-        if (window.__rose) window.__rose.nightAmount = amt;
     }
 
-    /* ---------------- clock hands (smooth continuous sweep) ---------------- */
+    /* ---------------- continuous smooth sweep for hour / minute hands ---------------- */
     function rotateTo(el, deg, nd) {
         var t = deg.toFixed(nd === undefined ? 2 : nd);
         el.style.webkitTransform = "rotate(" + t + "deg)";
         el.style.transform = "rotate(" + t + "deg)";
     }
+    var lastHM = -1e15;
     function updateHands(nowMs) {
         var d = new Date(nowMs);
         var h = d.getUTCHours(), mi = d.getUTCMinutes();
         var sec = d.getUTCSeconds() + d.getUTCMilliseconds() / 1000;
         var hourAng = (h % 12) * 30 + mi * 0.5 + sec * (0.5 / 60);
         var minAng = mi * 6 + sec * 0.1;
-        rotateTo(EL.hand_hour, hourAng - REF_HOUR, 3);
-        rotateTo(EL.hand_minute, minAng - REF_MINUTE, 3);
+        rotateTo(EL.hand_hour, hourAng, 3);
+        rotateTo(EL.hand_minute, minAng, 3);
     }
 
-    /* ---------------- weighty forward-only mechanical escapement ----------------
-       One "tick" per integer second: the second hand and every linked gear advance
-       exactly one step (GEAR_STEP degrees, alternating direction by tooth count) and
-       ease OUT into the new tooth position. Position is strictly monotonic: it never
-       passes the mark and never springs back. Angles are derived from a monotonic step
-       counter (seconds since start) rather than a modulo of wall-clock seconds, so the
-       59 -> 00 minute rollover, hour/day rollover and the one-time Iran-time correction
-       can never produce a backwards spin. Driven by requestAnimationFrame against
-       wall-clock time, so slow TV panels (15-30 fps) still glide through the same curve. */
-    var TICK_MS = 150;                  /* forward travel per tick (ease-out, zero overshoot) */
-    var tickBaseStep = Math.floor((Date.now() + offsetMs + forceShift) / 1000);
-    var tickSec0 = ((tickBaseStep % 60) + 60) % 60;   /* wall-clock second at start: aligns the hand, never wraps */
+    /* ---------------- monotonic forward-only tick engine ----------------
+       One tick per integer second: second hand + gears advance exactly one step and ease OUT
+       (ease-out quart, 150 ms, zero overshoot / recoil). Angles derive from a cumulative
+       monotonic step counter (never modulo wrap, never sec*6 jumps at 59->00), so minute,
+       hour and day rollovers can never produce a backward frame. */
+    var TICK_MS = 150;
+    var tickBaseStep = Math.floor(tehranMs() / 1000);
+    var tickSec0 = ((tickBaseStep % 60) + 60) % 60;
     var lastFrameStep = null;
-    var lastTickDone = -1;
     var lastSecAng = null;
     var lastGearAng = {};
-    var lastHM = -1e15;
     var lastEscPos = 0;
     function easeTick(u) {
         if (u <= 0) return 0;
         if (u >= 1) return 1;
         var v = 1 - u;
-        return 1 - v * v * v * v;      /* ease-out quart: crisp release, weighty settle, 0..1 only */
+        return 1 - v * v * v * v;
     }
     function frameStep(now) {
         var nowMs = now + offsetMs + forceShift;
         var step = Math.floor(nowMs / 1000);
         var phase = nowMs - step * 1000;
-        var k = step - tickBaseStep;                       /* monotonic integer tick counter */
+        var k = step - tickBaseStep;
         var snap = (lastFrameStep === null) || (step < lastFrameStep) || (step > lastFrameStep + 1);
         var e = snap ? 1 : easeTick(phase / TICK_MS);
-        var pos = (k - 1) + e;                             /* fractional tick position, non-decreasing */
+        var pos = (k - 1) + e;
         lastEscPos = pos;
         var i, g, ga, prev;
-        var sa = (k - 1 + e + tickSec0) * 6;               /* absolute second-of-minute angle, monotonic */
+        var sa = (k - 1 + e + tickSec0) * 6;
         if (lastSecAng === null || Math.abs(sa - lastSecAng) > 0.0004) {
             lastSecAng = sa;
-            rotateTo(EL.hand_second, sa - REF_SECOND, 3);
+            rotateTo(EL.hand_second, sa, 3);
         }
         for (i = 0; i < GEAR_KEYS.length; i++) {
             g = GEAR_KEYS[i];
@@ -416,12 +308,7 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
             lastHM = nowMs;
             updateHands(nowMs);
         }
-        if (step !== lastTickDone) {
-            lastTickDone = step;
-            updateBloom();
-            updateNight();
-            maybeHalfHour();
-        }
+        if (step !== lastFrameStep) updateNight();
         lastFrameStep = step;
     }
     function animLoop() {
@@ -431,216 +318,25 @@ window.onerror = function (m, s, l, c) { window.__roseErr.push(String(m) + " @ "
         else window.setTimeout(animLoop, 40);
     }
 
-    /* ---------------- rose bloom schedule ----------------
-       22:30-05:30 closed buds | 05:30-09:00 bud -> half | 09:00-12:30 half -> full
-       12:30-18:00 full bloom | 18:00-20:30 full -> half | 20:30-22:30 half -> bud
-       returns b: 0 = closed bud, 1 = full bloom (continuous, drives opaque keyframes) */
-    function ease(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
-    function bloomValue(hf) {
-        var h = ((hf % 24) + 24) % 24;
-        if (h >= 5.5 && h < 9.0)  { return 0.5 * ease((h - 5.5) / 3.5); }
-        if (h >= 9.0 && h < 12.5) { return 0.5 + 0.5 * ease((h - 9.0) / 3.5); }
-        if (h >= 12.5 && h < 18.0) { return 1; }
-        if (h >= 18.0 && h < 20.5) { return 1 - 0.5 * ease((h - 18.0) / 2.5); }
-        if (h >= 20.5 && h < 22.5) { return 0.5 * (1 - ease((h - 20.5) / 2.0)); }
-        return 0;
-    }
-    var bloomCur = -1;
-    var roseFrameIdx = [-1, -1, -1, -1];
-    function applyBloom(b) {
-        if (b < 0) b = 0; if (b > 1) b = 1;
-        var key = b.toFixed(4);
-        if (key === bloomCur) return;
-        bloomCur = key;
-        var e = ease(b);
-        var sinb = Math.sin(Math.PI * b);
-        for (var r = 0; r < ROSES.length; r++) {
-            var ro = ROSES[r];
-            var n = ro.f.length;
-            var rho = ro.R[0] + (ro.R[n - 1] - ro.R[0]) * e;
-            var idx = 0;
-            for (var k = 0; k < n; k++) { if (b >= ro.c[k]) idx = k; }
-            if (roseFrameIdx[r] !== idx) {
-                for (var j = 0; j < n; j++) {
-                    EL[ro.f[j]].style.display = (j === idx) ? "block" : "none";
-                }
-                roseFrameIdx[r] = idx;
-            }
-            var sc = rho / ro.R[idx];
-            var rt = ro.rot * sinb;
-            var el = EL[ro.f[idx]];
-            var tr = "rotate(" + rt.toFixed(2) + "deg) scale(" + sc.toFixed(4) + ")";
-            el.style.webkitTransform = tr;
-            el.style.transform = tr;
-        }
-        if (window.__rose) window.__rose.bloom = b;
-    }
-    function updateBloom() {
-        if (DEMO_BLOOM) return;      /* demo loop drives applyBloom directly */
-        var d = tehranNow();
-        var hf = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
-        applyBloom(bloomValue(hf));
-    }
-    var demoRaf = 0, demoT0 = 0;
-    function demoBloomStep() {
-        demoRaf = 0;
-        var ph = ((Date.now() - demoT0) % DEMO_BLOOM_MS) / DEMO_BLOOM_MS;
-        var b = 0.5 - 0.5 * Math.cos(2 * Math.PI * ph);
-        applyBloom(b);
-        demoRaf = window.requestAnimationFrame ? window.requestAnimationFrame(demoBloomStep) : window.webkitRequestAnimationFrame(demoBloomStep);
-    }
-
-
-    /* ---------------- butterfly ---------------- */
-    var PERCHES = [
-        { x: 1712, y: 300, rot: 14 },
-        { x: 505,  y: 418, rot: -18 },
-        { x: 1668, y: 585, rot: 10 },
-        { x: 958,  y: 104, rot: 2 },
-        { x: 168,  y: 392, rot: -32 }
-    ];
-    var ENTRIES = [
-        { x: -180, y: 150 }, { x: 2110, y: 110 }, { x: 2110, y: 880 }, { x: -180, y: 860 }, { x: 900, y: -240 }
-    ];
-    var bf = { state: "idle", t0: 0, perchIdx: -1, entryIdx: 0, P0: null, P1: null, P2: null, P3: null, dur: 0, nextT: 0, perchMs: 0, flutterT: 0, raf: 0 };
-    function bez(P0, P1, P2, P3, t) {
-        var u = 1 - t;
-        var x = u*u*u*P0.x + 3*u*u*t*P1.x + 3*u*t*t*P2.x + t*t*t*P3.x;
-        var y = u*u*u*P0.y + 3*u*u*t*P1.y + 3*u*t*t*P2.y + t*t*t*P3.y;
-        var dx = 3*u*u*(P1.x-P0.x) + 6*u*t*(P2.x-P1.x) + 3*t*t*(P3.x-P2.x);
-        var dy = 3*u*u*(P1.y-P0.y) + 6*u*t*(P2.y-P1.y) + 3*t*t*(P3.y-P2.y);
-        return { x: x, y: y, dx: dx, dy: dy };
-    }
-    function applyButterfly(x, y, rotDeg, sx) {
-        var el = EL.butterfly;
-        var dx = x - BFLY_BODY[0] - BOX.butterfly.x;
-        var dy = y - BFLY_BODY[1] - BOX.butterfly.y;
-        var tr = "translate(" + dx.toFixed(1) + "px," + dy.toFixed(1) + "px) rotate(" + rotDeg.toFixed(1) + "deg) scaleX(" + sx.toFixed(3) + ")";
-        el.style.webkitTransform = tr;
-        el.style.transform = tr;
-    }
-    function headingRot(dx, dy) {
-        var v = Math.atan2(dx, -dy) * 180 / Math.PI;
-        return v - BFLY_REST_HEADING;
-    }
-    function curvedPath(from, to, lift) {
-        var vx = to.x - from.x, vy = to.y - from.y;
-        var len = Math.sqrt(vx * vx + vy * vy) || 1;
-        var nx = -vy / len, ny = vx / len;
-        return {
-            P1: { x: from.x + vx * 0.30 + nx * lift, y: from.y + vy * 0.30 + ny * lift },
-            P2: { x: from.x + vx * 0.70 + nx * lift * 0.55, y: from.y + vy * 0.70 + ny * lift * 0.55 }
-        };
-    }
-    function triggerButterfly() {
-        if (bf.state !== "idle") return;
-        bf.perchIdx = (bf.perchIdx + 1) % PERCHES.length;
-        bf.entryIdx = (bf.entryIdx + 1 + Math.floor(Math.random() * 3)) % ENTRIES.length;
-        var tgt = PERCHES[bf.perchIdx];
-        var ent = ENTRIES[bf.entryIdx];
-        var lift = 150 + Math.random() * 130;
-        var cp = curvedPath(ent, tgt, lift);
-        bf.P0 = ent; bf.P1 = cp.P1; bf.P2 = cp.P2; bf.P3 = tgt;
-        bf.dur = 5600 + Math.random() * 1400;
-        bf.t0 = Date.now();
-        bf.state = "in";
-        bf.perchMs = 15000 + Math.floor(Math.random() * 9000);
-        EL.butterfly.style.opacity = "1";
-        if (!bf.raf) bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
-    }
-    function bfStep() {
-        bf.raf = 0;
-        var now = Date.now();
-        var el = EL.butterfly;
-        if (bf.state === "in") {
-            var t = (now - bf.t0) / bf.dur;
-            if (t >= 1) {
-                t = 1; bf.state = "perch"; bf.nextT = now + bf.perchMs; bf.flutterT = now + 2500 + Math.random() * 3000;
-                applyButterfly(bf.P3.x, bf.P3.y, bf.P3.rot, 1);
-            } else {
-                var te = t * t * (3 - 2 * t) * 0.35 + t * 0.65;
-                var p = bez(bf.P0, bf.P1, bf.P2, bf.P3, te);
-                var flap = 0.52 + 0.48 * Math.abs(Math.sin(now / 1000 * 13));
-                var rot = headingRot(p.dx, p.dy);
-                applyButterfly(p.x, p.y, rot, flap);
-            }
-        } else if (bf.state === "perch") {
-            var f = 1;
-            if (now > bf.flutterT) {
-                if (!bf.flutterEnd) { bf.flutterEnd = now + 950; }
-                if (now < bf.flutterEnd) {
-                    f = 0.6 + 0.4 * Math.abs(Math.sin(now / 1000 * 15));
-                    if (now > bf.flutterEnd - 20) { bf.flutterEnd = 0; bf.flutterT = now + 3500 + Math.random() * 4000; }
-                } else { bf.flutterEnd = 0; bf.flutterT = now + 3500 + Math.random() * 4000; }
-            }
-            applyButterfly(bf.P3.x, bf.P3.y, bf.P3.rot, f);
-            if (now >= bf.nextT) {
-                var cur = bf.P3;
-                var ex = ENTRIES[(bf.entryIdx + 2) % ENTRIES.length];
-                var cp = curvedPath(cur, ex, 120 + Math.random() * 120);
-                bf.P0 = cur; bf.P1 = cp.P1; bf.P2 = cp.P2; bf.P3 = ex;
-                bf.dur = 4600 + Math.random() * 1300;
-                bf.t0 = now; bf.state = "out";
-            }
-        } else if (bf.state === "out") {
-            var t2 = (now - bf.t0) / bf.dur;
-            if (t2 >= 1) {
-                bf.state = "idle"; el.style.opacity = "0"; return;
-            }
-            var te2 = t2 * t2 * (3 - 2 * t2) * 0.35 + t2 * 0.65;
-            var p2 = bez(bf.P0, bf.P1, bf.P2, bf.P3, te2);
-            var flap2 = 0.52 + 0.48 * Math.abs(Math.sin(now / 1000 * 14));
-            applyButterfly(p2.x, p2.y, headingRot(p2.dx, p2.dy), flap2);
-        } else {
-            return;
-        }
-        bf.raf = window.requestAnimationFrame ? window.requestAnimationFrame(bfStep) : window.webkitRequestAnimationFrame(bfStep);
-    }
-    function maybeHalfHour() {
-        if (HOUR_FORCE >= 0) return;
-        var d = tehranNow();
-        if (d.getUTCSeconds() !== 0) return;
-        if (d.getUTCMinutes() % 30 !== 0) return;
-        var key = d.getUTCFullYear() + "-" + d.getUTCMonth() + "-" + d.getUTCDate() + "-" + d.getUTCHours() + "-" + d.getUTCMinutes();
-        if (bf.lastHalfKey === key) return;
-        bf.lastHalfKey = key;
-        triggerButterfly();
-    }
-
-    if (document.addEventListener) {
-        document.addEventListener("keydown", function (ev) {
-            var k = ev.keyCode || ev.which;
-            if (k === 13 || k === 32 || k === 415) triggerButterfly();
-        }, false);
-        stage.addEventListener("click", function () { triggerButterfly(); }, false);
-        stage.addEventListener("touchstart", function () { triggerButterfly(); }, false);
-    }
-
     /* ---------------- start ---------------- */
-    window.__rose = {
-        triggerButterfly: triggerButterfly,
-        bloomValue: bloomValue,
-        applyBloom: applyBloom,
+    window.__turq = {
         tehranNow: tehranNow,
         isSynced: function () { return timeSynced; },
         nightAmountAt: nightAmountAtHour,
         getNightAmount: function () { return nightAmount; },
-        getBloom: function () { return bloomCur; },
-        roses: ROSES,
-        demoBloom: DEMO_BLOOM,
         nightAmount: 0,
-        bloom: 0,
         tickMs: TICK_MS,
+        gearStep: GEAR_STEP,
+        box: BOX,
         getEscapement: function () {
             var out = { step: lastFrameStep, pos: lastEscPos, sec: lastSecAng, gears: {} };
             for (var q = 0; q < GEAR_KEYS.length; q++) out.gears[GEAR_KEYS[q]] = lastGearAng[GEAR_KEYS[q]];
             return out;
         }
     };
+    updateNight();
     animLoop();
-    if (DEMO_BLOOM) { demoT0 = Date.now(); demoRaf = window.requestAnimationFrame(demoBloomStep); }
-    window.__roseReady = true;
-    if (DEMO_BFLY) { window.setTimeout(triggerButterfly, 600); }
+    window.__turqReady = true;
 }());
 </script>
 </body>
